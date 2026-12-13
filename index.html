@@ -1,0 +1,3112 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام تقارير ومهام وادي الريان للمساحة | WADY ELRAYAN GEOMATICS</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              blue: '#0026A6',
+              navy: '#0B163F',
+              orange: '#F27D16',
+              orangeDark: '#D96B00'
+            }
+          },
+          fontFamily: {
+            sans: ['Cairo', 'system-ui', 'sans-serif'],
+            serifEn: ['"Times New Roman"', 'Georgia', 'serif'],
+            code: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts & Font Awesome -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+
+  <!-- Firebase v10.14.1 Compat SDKs (Works over HTTPS & Local File) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+  <style>
+    /* ============================================================
+       BASE STYLES & TRANSPARENT BRANDING
+       ============================================================ */
+    body {
+      font-family: 'Cairo', system-ui, sans-serif;
+    }
+
+    .brand-transparent {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+
+    .checkerboard-bg {
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+      background-color: #ffffff;
+    }
+
+    /* Faint Transparent Watermark in A4 Sheet */
+    .a4-watermark {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .a4-watermark img,
+    .a4-watermark svg {
+      width: 112mm;
+      height: 112mm;
+      object-fit: contain;
+      opacity: 0.05;
+      background: transparent !important;
+    }
+
+    /* ============================================================
+       A4 OFFICIAL PAPER (STRICTLY PURE WHITE IN LIGHT & DARK MODE)
+       ============================================================ */
+    .a4-wrapper {
+      width: 100%;
+      overflow-x: auto;
+      padding: 0.5rem 0 1.5rem;
+      display: flex;
+      justify-content: center;
+    }
+
+    .a4-sheet {
+      position: relative;
+      width: 210mm;
+      min-height: 297mm;
+      background-color: #ffffff !important;
+      color: #0f172a !important;
+      padding: 13mm 15mm 15mm;
+      border-radius: 6px;
+      box-shadow: 0 20px 50px -15px rgba(11, 22, 63, 0.28);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #cbd5e1;
+      flex-shrink: 0;
+    }
+
+    .report-en-title {
+      font-family: "Times New Roman", Georgia, serif;
+      letter-spacing: 0.08em;
+    }
+
+    .report-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .report-table th,
+    .report-table td {
+      border: 1.5px solid #1e293b;
+      padding: 8px 11px;
+      vertical-align: top;
+    }
+
+    .notes-editor {
+      min-height: 90mm;
+      outline: none;
+      line-height: 1.9;
+      font-size: 14px;
+      color: #0f172a !important;
+      word-break: break-word;
+    }
+    .notes-editor:empty::before {
+      content: attr(data-placeholder);
+      color: #94a3b8;
+      pointer-events: none;
+    }
+    .notes-editor ul {
+      list-style-type: disc;
+      padding-right: 1.4rem;
+      margin: 0.35rem 0;
+    }
+    .notes-editor ol {
+      list-style-type: decimal;
+      padding-right: 1.4rem;
+      margin: 0.35rem 0;
+    }
+
+    .report-photo-card {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.24s ease-out forwards;
+    }
+
+    /* ============================================================
+       PRINT / PDF EXPORT RULES (CLEAN A4 ONLY)
+       ============================================================ */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    @media print {
+      html, body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      #app-shell,
+      main,
+      #view-report-editor,
+      .a4-wrapper {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: none !important;
+        width: 100% !important;
+        overflow: visible !important;
+        background: transparent !important;
+      }
+
+      .a4-sheet {
+        width: 210mm !important;
+        min-height: 297mm !important;
+        margin: 0 auto !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        padding: 13mm 14mm 14mm !important;
+      }
+
+      .paper-input {
+        border: none !important;
+        background: transparent !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+      }
+
+      .notes-editor:empty::before {
+        content: '' !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen transition-colors duration-200">
+
+  <!-- ============================================================
+       SCREEN 1: PRODUCTION LOGIN SCREEN (NO DEMO CREDENTIALS SHOWN)
+       ============================================================ -->
+  <section id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-blue-50/40 to-orange-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 space-y-6">
+      <!-- Top Row: Cloud Status & Theme Toggle -->
+      <div class="flex items-center justify-between gap-2">
+        <div id="login-cloud-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span>جاري الاتصال بالسحابة...</span>
+        </div>
+        <button type="button" onclick="toggleDarkMode()" title="تبديل المظهر"
+          class="w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-amber-300 transition">
+          <i class="theme-icon-el fa-solid fa-moon text-xs"></i>
+        </button>
+      </div>
+
+      <!-- Brand Header (Transparent PNGs) -->
+      <div class="flex flex-col items-center text-center space-y-3">
+        <div id="login-logo-slot" class="w-24 h-24 flex items-center justify-center brand-transparent"></div>
+        <div id="login-slogan-slot" class="h-12 max-w-[240px] flex items-center justify-center brand-transparent"></div>
+        <div class="pt-1">
+          <h1 class="text-lg font-black text-brand-navy dark:text-white">نظام إصدار التقارير وإدارة المهام</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">بوابة الدخول الرسمية — شركة وادي الريان للمساحة والجيوماتكس</p>
+        </div>
+      </div>
+
+      <!-- Firestore Rules / Connection Error Guidance Box -->
+      <div id="login-cloud-error" class="hidden rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 p-3.5 text-xs text-red-800 dark:text-red-200 space-y-1">
+        <div class="font-extrabold flex items-center gap-1.5">
+          <i class="fa-solid fa-cloud-bolt"></i>
+          <span>تعذر الاتصال بقاعدة البيانات (Firestore)</span>
+        </div>
+        <p id="login-cloud-error-msg" class="leading-relaxed opacity-90"></p>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="space-y-4" onsubmit="handleLoginSubmit(event)">
+        <div>
+          <label for="login-username" class="block text-xs font-bold mb-1.5 text-slate-700 dark:text-slate-300">اسم المستخدم</label>
+          <div class="relative">
+            <i class="fa-solid fa-user text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 text-xs"></i>
+            <input id="login-username" type="text" required autocomplete="username" placeholder="أدخل اسم المستخدم"
+              class="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition" />
+          </div>
+        </div>
+
+        <div>
+          <label for="login-password" class="block text-xs font-bold mb-1.5 text-slate-700 dark:text-slate-300">كلمة المرور</label>
+          <div class="relative">
+            <i class="fa-solid fa-lock text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 text-xs"></i>
+            <input id="login-password" type="password" required autocomplete="current-password" placeholder="أدخل كلمة المرور"
+              class="w-full pr-10 pl-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue transition" />
+            <button type="button" onclick="toggleLoginPasswordVisibility()" title="إظهار / إخفاء كلمة المرور"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-brand-blue transition">
+              <i id="login-eye-icon" class="fa-solid fa-eye text-xs"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="login-error" class="hidden rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 px-3.5 py-2.5 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2">
+          <i class="fa-solid fa-circle-exclamation"></i>
+          <span id="login-error-text"></span>
+        </div>
+
+        <button id="login-submit-btn" type="submit"
+          class="w-full py-3 rounded-xl bg-brand-blue hover:bg-brand-navy text-white font-extrabold text-sm shadow-lg shadow-brand-blue/25 transition flex items-center justify-center gap-2 disabled:opacity-60">
+          <i class="fa-solid fa-right-to-bracket"></i>
+          <span>تسجيل الدخول</span>
+        </button>
+      </form>
+
+      <div class="text-center text-[11px] text-slate-400 dark:text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
+        WADY ELRAYAN GEOMATICS • Cloud Connected System
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       SCREEN 2: MAIN APPLICATION SHELL
+       ============================================================ -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+    <!-- Top Navigation Bar (No-Print) -->
+    <header class="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 shadow-sm">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6">
+        <div class="h-16 flex items-center justify-between gap-2">
+          <!-- Brand Identity -->
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div id="nav-logo-slot" class="w-10 h-10 flex-shrink-0 flex items-center justify-center brand-transparent"></div>
+            <div class="min-w-0">
+              <div class="text-sm font-black text-brand-navy dark:text-white truncate">وادي الريان للجيوماتكس</div>
+              <div class="text-[10px] font-bold text-brand-orange truncate">WADY ELRAYAN GEOMATICS</div>
+            </div>
+          </div>
+
+          <!-- Desktop Nav Links -->
+          <nav id="desktop-nav" class="hidden lg:flex items-center gap-1.5"></nav>
+
+          <!-- Cloud Badge, Theme, User Info & Logout (NO USER PHOTO HERE) -->
+          <div class="flex items-center gap-2">
+            <div id="header-cloud-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span>جاري الاتصال...</span>
+            </div>
+
+            <button onclick="toggleDarkMode()" title="تبديل الوضع الليلي/النهاري"
+              class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-amber-300 transition">
+              <i class="theme-icon-el fa-solid fa-moon text-sm"></i>
+            </button>
+
+            <div class="hidden md:flex flex-col text-left leading-tight px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+              <span id="nav-user-name" class="text-xs font-extrabold text-brand-navy dark:text-white"></span>
+              <span id="nav-user-meta" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400"></span>
+            </div>
+
+            <button onclick="logout()" title="تسجيل الخروج"
+              class="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-600 text-red-700 dark:text-red-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5">
+              <i class="fa-solid fa-right-from-bracket"></i>
+              <span class="hidden sm:inline">خروج</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mobile / Tablet Scrollable Nav -->
+        <nav id="mobile-nav" class="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5"></nav>
+      </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5">
+
+      <!-- Global Cloud Error Banner (No-Print) -->
+      <div id="app-cloud-error" class="no-print hidden mb-4 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-800 p-3.5 text-xs text-red-900 dark:text-red-200 flex items-start gap-2.5 shadow-sm">
+        <i class="fa-solid fa-triangle-exclamation text-red-600 text-base mt-0.5"></i>
+        <div>
+          <div class="font-extrabold">تنبيه اتصال قاعدة البيانات (Firestore)</div>
+          <div id="app-cloud-error-msg" class="opacity-90 mt-0.5 leading-relaxed"></div>
+        </div>
+      </div>
+
+      <!-- ============================================================
+           ADMIN VIEW 1: WORKLOAD DASHBOARD
+           ============================================================ -->
+      <section id="view-workload" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-gauge-high text-brand-orange"></i>
+              <span>لوحة متابعة ضغط العمل والموظفين</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">تحديث لحظي من السحابة — راقب الموظفين المتاحين والمشغولين قبل إسناد المهام الجديدة</p>
+          </div>
+          <button onclick="openAssignTaskModal()"
+            class="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md shadow-brand-blue/20 transition flex items-center gap-2">
+            <i class="fa-solid fa-paper-plane"></i>
+            <span>إرسال مهمة جديدة</span>
+          </button>
+        </div>
+
+        <div id="workload-kpis" class="grid grid-cols-2 md:grid-cols-5 gap-3"></div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-extrabold text-slate-500 dark:text-slate-400 ml-1">القسم:</span>
+            <button onclick="setWorkloadFilter('dept', 'all')" data-wdept="all" class="wdept-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">الكل</button>
+            <button onclick="setWorkloadFilter('dept', 'المساحة')" data-wdept="المساحة" class="wdept-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">المساحة</button>
+            <button onclick="setWorkloadFilter('dept', 'المكتب الفني')" data-wdept="المكتب الفني" class="wdept-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">المكتب الفني</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-extrabold text-slate-500 dark:text-slate-400 ml-1">الحالة:</span>
+            <button onclick="setWorkloadFilter('status', 'all')" data-wstatus="all" class="wstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">الكل</button>
+            <button onclick="setWorkloadFilter('status', 'free')" data-wstatus="free" class="wstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">متاح</button>
+            <button onclick="setWorkloadFilter('status', 'busy')" data-wstatus="busy" class="wstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">مشغول</button>
+          </div>
+        </div>
+
+        <div id="workload-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </section>
+
+      <!-- ============================================================
+           ADMIN VIEW 2: TASKS MANAGEMENT
+           ============================================================ -->
+      <section id="view-admin-tasks" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-list-check text-brand-orange"></i>
+              <span>إدارة ومتابعة المهام المرسلة</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">إسناد المهام ومتابعة حالتها وفتح التقرير المرتبط فور انتهائها</p>
+          </div>
+          <button onclick="openAssignTaskModal()"
+            class="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md transition flex items-center gap-2">
+            <i class="fa-solid fa-plus"></i>
+            <span>إسناد مهمة لموظف</span>
+          </button>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="setAdminTaskFilter('status', 'all')" data-atstatus="all" class="atstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">جميع المهام</button>
+            <button onclick="setAdminTaskFilter('status', 'new')" data-atstatus="new" class="atstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">جديدة</button>
+            <button onclick="setAdminTaskFilter('status', 'in_progress')" data-atstatus="in_progress" class="atstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">قيد التنفيذ</button>
+            <button onclick="setAdminTaskFilter('status', 'completed')" data-atstatus="completed" class="atstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">مكتملة</button>
+          </div>
+          <select id="admin-tasks-dept-filter" onchange="renderAdminTasksList()"
+            class="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold focus:outline-none focus:border-brand-blue">
+            <option value="all">جميع الأقسام</option>
+            <option value="المساحة">قسم المساحة</option>
+            <option value="المكتب الفني">قسم المكتب الفني</option>
+          </select>
+        </div>
+
+        <div id="admin-tasks-list" class="space-y-3"></div>
+      </section>
+
+      <!-- ============================================================
+           ADMIN VIEW 3: REPORTS ARCHIVE
+           ============================================================ -->
+      <section id="view-admin-archive" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-box-archive text-brand-orange"></i>
+              <span>أرشيف تقارير الشركة الرسمي</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">بحث فوري، طباعة PDF، مشاركة واتساب، وتصدير نسخة لحفظها في مجلد "أرشيف" على هارد الشركة</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="exportArchiveCSV()"
+              class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition flex items-center gap-1.5">
+              <i class="fa-solid fa-file-excel"></i>
+              <span>تصدير Excel (CSV)</span>
+            </button>
+            <button onclick="exportBackupJSON()"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white text-xs font-bold shadow transition flex items-center gap-1.5">
+              <i class="fa-solid fa-download"></i>
+              <span>نسخ احتياطي (JSON)</span>
+            </button>
+            <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-bold shadow transition flex items-center gap-1.5">
+              <i class="fa-solid fa-upload"></i>
+              <span>استعادة (JSON)</span>
+              <input type="file" accept="application/json" class="hidden" onchange="importBackupJSON(event)" />
+            </label>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 shadow-sm">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 text-xs"></i>
+            <input id="archive-search" type="text" oninput="renderAdminArchiveTable()" placeholder="بحث برقم التقرير، المشروع، الموضوع، أو الموظف..."
+              class="w-full pr-9 pl-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:border-brand-blue" />
+          </div>
+          <select id="archive-dept-filter" onchange="renderAdminArchiveTable()"
+            class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold focus:outline-none focus:border-brand-blue">
+            <option value="all">جميع الأقسام</option>
+            <option value="المساحة">قسم المساحة</option>
+            <option value="المكتب الفني">قسم المكتب الفني</option>
+            <option value="الإدارة العليا">الإدارة العليا</option>
+          </select>
+          <div class="flex items-center justify-end text-xs font-bold text-slate-500 dark:text-slate-400">
+            إجمالي النتائج: <span id="archive-count" class="mx-1 text-brand-blue dark:text-blue-400 font-code">0</span> تقرير
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th class="py-3 px-4 font-extrabold">رقم التقرير</th>
+                  <th class="py-3 px-4 font-extrabold">التاريخ</th>
+                  <th class="py-3 px-4 font-extrabold">المشروع والموضوع</th>
+                  <th class="py-3 px-4 font-extrabold">المسؤول عن التقرير</th>
+                  <th class="py-3 px-4 font-extrabold text-center">مرفقات</th>
+                  <th class="py-3 px-4 font-extrabold text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="admin-archive-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           ADMIN VIEW 4: EMPLOYEES MANAGEMENT (NO PHOTOS IN TABLE)
+           ============================================================ -->
+      <section id="view-admin-employees" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-users-gear text-brand-orange"></i>
+              <span>إدارة حسابات الموظفين والأقسام</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">إضافة، تعديل، إيقاف، أو حذف الموظفين — الصورة الشخصية محفوظة بخصوصية داخل "ملف الموظف" فقط</p>
+          </div>
+          <button onclick="openAddEmployeeModal()"
+            class="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md transition flex items-center gap-2">
+            <i class="fa-solid fa-user-plus"></i>
+            <span>إضافة موظف جديد</span>
+          </button>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th class="py-3 px-4 font-extrabold">الاسم الكامل</th>
+                  <th class="py-3 px-4 font-extrabold">اسم المستخدم</th>
+                  <th class="py-3 px-4 font-extrabold">القسم</th>
+                  <th class="py-3 px-4 font-extrabold">الوظيفة</th>
+                  <th class="py-3 px-4 font-extrabold text-center">مهام نشطة</th>
+                  <th class="py-3 px-4 font-extrabold text-center">الحالة</th>
+                  <th class="py-3 px-4 font-extrabold text-center">إدارة الحساب</th>
+                </tr>
+              </thead>
+              <tbody id="admin-employees-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           ADMIN VIEW 5: SYSTEM SETTINGS, BRANDING & ADMIN PASSWORD
+           ============================================================ -->
+      <section id="view-admin-settings" class="hidden no-print grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- General Report Settings -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <h3 class="text-sm font-extrabold text-brand-navy dark:text-white border-b border-slate-100 dark:border-slate-800 pb-3 flex items-center gap-2">
+            <i class="fa-solid fa-sliders text-brand-orange"></i>
+            <span>إعدادات الترقيم والتيمبلت الرسمي</span>
+          </h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold mb-1">بادئة رقم التقرير (Prefix)</label>
+              <input id="set-prefix" type="text" dir="ltr"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-code focus:outline-none focus:border-brand-blue" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1">الرقم التسلسلي القادم (Next Seq)</label>
+              <input id="set-nextseq" type="number" min="1" dir="ltr"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-code focus:outline-none focus:border-brand-blue" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold mb-1">نص تذييل السرية الثابت (Footer)</label>
+            <textarea id="set-footer" rows="2"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:border-brand-blue"></textarea>
+          </div>
+
+          <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+            <input id="set-watermark" type="checkbox" class="w-4 h-4 accent-brand-blue rounded" />
+            <span class="text-xs font-bold text-slate-700 dark:text-slate-200">إظهار العلامة المائية الشفافة للوجو (Watermark) في منتصف التقرير</span>
+          </label>
+
+          <button onclick="saveSystemSettings()"
+            class="w-full py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-bold shadow transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+            <span>حفظ الإعدادات على السحابة</span>
+          </button>
+
+          <!-- Change Admin Password Section -->
+          <div class="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <h4 class="text-xs font-extrabold text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-shield-halved text-brand-orange"></i>
+              <span>تغيير كلمة مرور المدير</span>
+            </h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input id="admin-new-pass" type="password" placeholder="كلمة المرور الجديدة"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:border-brand-blue" />
+              <input id="admin-confirm-pass" type="password" placeholder="تأكيد كلمة المرور الجديدة"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:border-brand-blue" />
+            </div>
+            <button onclick="changeAdminPassword()"
+              class="w-full py-2 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-brand-navy text-white text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-key"></i>
+              <span>تحديث كلمة المرور</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Transparent Brand PNG Upload (Saved in Firestore <150KB) -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 class="text-sm font-extrabold text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-image text-brand-orange"></i>
+              <span>الهوية البصرية المفرغة (PNG بدون خلفية)</span>
+            </h3>
+            <button onclick="resetAllBrandLogos()" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-red-100 hover:text-red-700 text-[11px] font-bold transition">
+              إعادة تعيين الافتراضي
+            </button>
+          </div>
+
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            أولوية التحميل: (1) الصورة المرفوعة هنا على السحابة ← (2) ملفات <code class="font-code">./logo.png</code> و <code class="font-code">./slogan.png</code> بجوار الموقع ← (3) روابط Google Drive ← (4) الشعار المدمج.
+          </p>
+
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold text-brand-navy dark:text-white">شعار الشركة (Logo PNG)</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">يُضغط تلقائياً كـ PNG شفاف أقل من 150KB</div>
+              </div>
+              <div id="settings-logo-preview" class="w-16 h-16 p-1 rounded-xl checkerboard-bg border border-slate-300 flex items-center justify-center"></div>
+            </div>
+            <label class="cursor-pointer inline-flex px-3.5 py-2 rounded-xl bg-brand-blue text-white text-xs font-bold hover:bg-brand-navy transition items-center gap-1.5">
+              <i class="fa-solid fa-upload"></i>
+              <span>رفع لوجو مفرغ (PNG)</span>
+              <input type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="handleBrandImageUpload(event, 'logo')" />
+            </label>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold text-brand-navy dark:text-white">سلوجن الشركة (Slogan PNG)</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">يُعرض يسار الترويسة بشفافية كاملة</div>
+              </div>
+              <div id="settings-slogan-preview" class="h-14 max-w-[180px] px-2 py-1 rounded-xl checkerboard-bg border border-slate-300 flex items-center justify-center"></div>
+            </div>
+            <label class="cursor-pointer inline-flex px-3.5 py-2 rounded-xl bg-brand-blue text-white text-xs font-bold hover:bg-brand-navy transition items-center gap-1.5">
+              <i class="fa-solid fa-upload"></i>
+              <span>رفع سلوجن مفرغ (PNG)</span>
+              <input type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="handleBrandImageUpload(event, 'slogan')" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           EMPLOYEE VIEW 1: TASK INBOX
+           ============================================================ -->
+      <section id="view-emp-tasks" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-inbox text-brand-orange"></i>
+              <span>صندوق المهام الواردة</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">تظهر هنا المهام المرسلة من الإدارة لحظياً — اضغط "إصدار تقرير لهذه المهمة" لإغلاقها تلقائياً</p>
+          </div>
+          <button onclick="startNewReport()"
+            class="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md transition flex items-center gap-2">
+            <i class="fa-solid fa-file-circle-plus"></i>
+            <span>تقرير يومي مستقل</span>
+          </button>
+        </div>
+
+        <div id="emp-tasks-list" class="space-y-3"></div>
+      </section>
+
+      <!-- ============================================================
+           EMPLOYEE VIEW 2: MY PREVIOUS REPORTS
+           ============================================================ -->
+      <section id="view-emp-reports" class="hidden no-print space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-brand-navy dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-folder-open text-brand-orange"></i>
+              <span>تقاريري السابقة</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">جميع التقارير الرسمية المعتمدة والمحفوظة على السحابة من حسابك</p>
+          </div>
+          <button onclick="startNewReport()"
+            class="px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md transition flex items-center gap-2">
+            <i class="fa-solid fa-plus"></i>
+            <span>إصدار تقرير جديد</span>
+          </button>
+        </div>
+
+        <div id="emp-reports-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- ============================================================
+           SHARED VIEW: OFFICIAL A4 REPORT EDITOR & VIEWER
+           ============================================================ -->
+      <section id="view-report-editor" class="hidden space-y-4">
+        <!-- Editor Controls Bar (No-Print) -->
+        <div class="no-print bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="goBackFromEditor()"
+                class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition flex items-center gap-1.5">
+                <i class="fa-solid fa-arrow-right"></i>
+                <span>رجوع</span>
+              </button>
+              <span id="editor-mode-badge" class="px-3 py-1.5 rounded-xl text-xs font-extrabold"></span>
+              <span id="editor-linked-task-badge" class="hidden px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-xs font-bold"></span>
+            </div>
+
+            <!-- Formatting & Photo Tools (Edit mode only) -->
+            <div id="editor-tools-group" class="flex flex-wrap items-center gap-1.5">
+              <div class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 gap-0.5">
+                <button type="button" onclick="execNoteCmd('bold')" title="عريض" class="w-8 h-8 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-xs font-black transition">B</button>
+                <button type="button" onclick="execNoteCmd('insertUnorderedList')" title="قائمة نقطية" class="w-8 h-8 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-xs transition"><i class="fa-solid fa-list-ul"></i></button>
+                <button type="button" onclick="execNoteCmd('insertOrderedList')" title="قائمة مرقمة" class="w-8 h-8 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-xs transition"><i class="fa-solid fa-list-ol"></i></button>
+              </div>
+
+              <label class="cursor-pointer px-3 py-2 rounded-xl bg-brand-orange/15 hover:bg-brand-orange text-brand-orange hover:text-white text-xs font-bold transition flex items-center gap-1.5">
+                <i class="fa-solid fa-camera"></i>
+                <span>إرفاق صور (حتى 6)</span>
+                <input id="report-photo-input" type="file" accept="image/*" multiple class="hidden" onchange="handleReportPhotosUpload(event)" />
+              </label>
+
+              <button type="button" id="photo-layout-toggle-btn" onclick="togglePhotoLayout()" title="تبديل تخطيط الصور"
+                class="hidden px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition flex items-center gap-1.5">
+                <i class="fa-solid fa-table-cells-large"></i>
+                <span id="photo-layout-label">صورتين/صف</span>
+              </button>
+            </div>
+
+            <!-- Primary Actions -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-finalize-pdf" onclick="finalizeAndExportPDF()"
+                class="px-4 py-2 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md shadow-brand-blue/20 transition flex items-center gap-2 disabled:opacity-60">
+                <i class="fa-solid fa-file-pdf"></i>
+                <span>اعتماد وحفظ وتصدير PDF</span>
+              </button>
+
+              <button id="btn-print-archived" onclick="printCurrentArchivedReport()" class="hidden px-4 py-2 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow-md transition flex items-center gap-2">
+                <i class="fa-solid fa-print"></i>
+                <span>طباعة / حفظ PDF</span>
+              </button>
+
+              <button id="btn-share-whatsapp" onclick="openWhatsAppShareForActive()" class="hidden px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow transition flex items-center gap-1.5">
+                <i class="fa-brands fa-whatsapp text-sm"></i>
+                <span>مشاركة واتساب</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Firestore Payload Guard Meter (Shown when editing with photos) -->
+          <div id="photo-payload-meter-wrap" class="hidden pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 text-[11px]">
+            <span class="font-bold text-slate-600 dark:text-slate-300">حجم الصور المرفقة (الحد الأقصى 700KB لضمان سرعة الحفظ السحابي):</span>
+            <div class="flex items-center gap-2 flex-1 max-w-xs">
+              <div class="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div id="photo-payload-bar" class="h-full bg-emerald-500 transition-all" style="width: 0%"></div>
+              </div>
+              <span id="photo-payload-text" class="font-code font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">0 KB / 700 KB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- THE OFFICIAL A4 REPORT PAPER (PURE WHITE ALWAYS) -->
+        <div class="a4-wrapper">
+          <article id="report-paper" class="a4-sheet">
+            <div id="paper-watermark-slot" class="a4-watermark hidden"></div>
+
+            <!-- 1. LOCKED HEADER -->
+            <header class="relative z-10 flex items-center justify-between gap-4 pb-2.5">
+              <div id="paper-logo-slot" class="w-24 h-24 flex-shrink-0 flex items-center justify-center brand-transparent"></div>
+              <div id="paper-slogan-slot" class="h-20 flex items-center justify-end brand-transparent"></div>
+            </header>
+
+            <!-- Brand Dual Divider -->
+            <div class="relative z-10 flex h-1.5 w-full rounded-full overflow-hidden mb-3">
+              <div class="w-2/3 bg-brand-blue"></div>
+              <div class="w-1/3 bg-brand-orange"></div>
+            </div>
+
+            <!-- 2. LOCKED BANNER & AUTO SERIAL BAR -->
+            <div class="relative z-10 bg-brand-navy text-white px-4 py-2 rounded-md flex items-center justify-between mb-3">
+              <span dir="ltr" class="report-en-title text-xs font-bold">DAILY REPORT &nbsp;|&nbsp; CONFIDENTIAL</span>
+              <div class="flex items-center gap-3 text-[11px] font-bold">
+                <span>رقم التقرير: <strong id="paper-report-number" dir="ltr" class="text-brand-orange font-code">WR-2026-0001</strong></span>
+                <span class="opacity-40">|</span>
+                <span id="paper-timestamp" dir="ltr" class="font-code opacity-90"></span>
+              </div>
+            </div>
+
+            <!-- 3. REPORT FORM TABLE -->
+            <div class="relative z-10 flex-1 flex flex-col">
+              <table class="report-table text-sm">
+                <tbody>
+                  <!-- Row 1: Locked Date & Editable Project -->
+                  <tr>
+                    <td class="w-2/5 bg-slate-50/70">
+                      <div class="flex items-center gap-2">
+                        <span class="font-extrabold text-brand-navy whitespace-nowrap">التاريخ:</span>
+                        <span id="paper-date" dir="ltr" class="font-code font-bold text-slate-800"></span>
+                      </div>
+                    </td>
+                    <td class="w-3/5">
+                      <div class="flex items-center gap-2">
+                        <label for="paper-project-input" class="font-extrabold text-brand-navy whitespace-nowrap">المشروع:</label>
+                        <input id="paper-project-input" type="text" placeholder="اكتب اسم المشروع هنا..."
+                          class="paper-input flex-1 w-full bg-blue-50/40 border border-dashed border-slate-300 rounded px-2 py-0.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-brand-blue" />
+                      </div>
+                    </td>
+                  </tr>
+
+                  <!-- Row 2: Subject Header -->
+                  <tr class="bg-brand-blue/10">
+                    <td colspan="2" class="font-extrabold text-brand-navy text-center py-1.5">الموضوع</td>
+                  </tr>
+
+                  <!-- Row 3: Editable Subject -->
+                  <tr>
+                    <td colspan="2">
+                      <input id="paper-subject-input" type="text" placeholder="عنوان مختصر يوضح موضوع التقرير اليومي..."
+                        class="paper-input w-full bg-blue-50/40 border border-dashed border-slate-300 rounded px-2.5 py-1 text-sm font-bold text-slate-900 focus:outline-none focus:border-brand-blue" />
+                    </td>
+                  </tr>
+
+                  <!-- Row 4: Notes Header -->
+                  <tr class="bg-brand-blue/10">
+                    <td colspan="2" class="font-extrabold text-brand-navy text-center py-1.5">الملاحظات</td>
+                  </tr>
+
+                  <!-- Row 5: Editable Notes + Attached Photos -->
+                  <tr>
+                    <td colspan="2" class="p-3">
+                      <div id="paper-notes-editor" contenteditable="true"
+                        data-placeholder="اكتب تفاصيل الأعمال المنجزة، الإحداثيات، أو الملاحظات الميدانية والمكتبية هنا..."
+                        class="notes-editor"></div>
+
+                      <!-- Attached Photos Inside Report -->
+                      <div id="paper-photos-section" class="hidden mt-4 pt-3 border-t border-slate-300">
+                        <div class="text-xs font-extrabold text-brand-navy mb-2.5 flex items-center gap-1.5">
+                          <i class="fa-solid fa-images text-brand-orange"></i>
+                          <span>الصور المرفقة بالتقرير:</span>
+                        </div>
+                        <div id="paper-photos-grid" class="grid grid-cols-2 gap-3"></div>
+                      </div>
+                    </td>
+                  </tr>
+
+                  <!-- Row 6: Strictly Locked Reporting Officer -->
+                  <tr class="bg-slate-50/80">
+                    <td class="font-extrabold text-brand-navy w-2/5">
+                      <div class="flex items-center gap-1.5">
+                        <span>المسؤول عن التقرير</span>
+                        <i class="no-print fa-solid fa-lock text-[10px] text-emerald-600" title="مقفل تلقائياً من حساب الموظف"></i>
+                      </div>
+                    </td>
+                    <td class="w-3/5">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span id="paper-officer-name" class="font-extrabold text-brand-navy"></span>
+                        <span id="paper-officer-meta" class="text-xs font-bold text-slate-600"></span>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- 4. LOCKED CONFIDENTIALITY FOOTER -->
+            <footer class="relative z-10 mt-auto pt-4">
+              <div class="border-t-2 border-brand-blue pt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600">
+                <span class="report-en-title font-bold text-brand-navy">WADY ELRAYAN GEOMATICS &bull; OFFICIAL DOCUMENT</span>
+                <span class="font-code text-slate-500">Cloud Verified Report</span>
+              </div>
+              <div id="paper-footer-text" class="text-[10px] font-semibold text-slate-500 text-center mt-1 leading-relaxed"></div>
+            </footer>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============================================================
+       GENERIC MODAL DIALOG (NO alert() OR confirm())
+       ============================================================ -->
+  <div id="modal-overlay" class="no-print hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="modal-title" class="text-sm font-extrabold text-brand-navy dark:text-white"></h3>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 max-h-[75vh] overflow-y-auto"></div>
+      <div id="modal-footer" class="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="no-print fixed bottom-5 left-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script>
+    // ============================================================
+    // 1. EXACT FIREBASE CONFIGURATION & INITIALIZATION
+    // ============================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAYIiWVEjUYBGxSOAtaHLU-S97thDAkBMU",
+      authDomain: "wady-elrayan-reports.firebaseapp.com",
+      projectId: "wady-elrayan-reports",
+      storageBucket: "wady-elrayan-reports.firebasestorage.app",
+      messagingSenderId: "102440789914",
+      appId: "1:102440789914:web:615f52d463d9aceea1bc23"
+    };
+
+    let db = null;
+    try {
+      if (!firebase.apps.length) {
+        firebase.initializeApp(firebaseConfig);
+      }
+      db = firebase.firestore();
+    } catch (initErr) {
+      console.error('Firebase init error:', initErr);
+    }
+
+    // ============================================================
+    // 2. CONSTANTS, FALLBACK BRANDING & LIVE CLOUD STATE
+    // ============================================================
+    const SESSION_KEY = 'wady_elrayan_cloud_session_username';
+    const ALLOWED_DEPARTMENTS = ['المساحة', 'المكتب الفني'];
+    const MAX_REPORT_PHOTOS = 6;
+    const MAX_PHOTOS_BYTES = 700 * 1024; // ~700KB Firestore payload guard
+
+    const DRIVE_FALLBACKS = {
+      logo: 'https://drive.google.com/thumbnail?id=1T238i6qpqIsx6fxC0CAbZNgqOGuTLXE6&sz=w1000',
+      slogan: 'https://drive.google.com/thumbnail?id=1K1Sa6xUWg7SFcG8e0fnZEFsLnjEjS_Ib&sz=w1000'
+    };
+
+    const DEFAULT_LOGO_SVG = `
+      <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" class="w-full h-full brand-transparent">
+        <circle cx="100" cy="100" r="94" fill="#ffffff" stroke="#0026A6" stroke-width="8"/>
+        <circle cx="100" cy="100" r="65" fill="#F27D16" stroke="#0026A6" stroke-width="4"/>
+        <path d="M52 78 L78 55 L96 68 L118 48 L148 76" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M40 124 Q100 96 160 124" fill="none" stroke="#ffffff" stroke-width="5"/>
+        <line x1="94" y1="92" x2="76" y2="152" stroke="#0026A6" stroke-width="6" stroke-linecap="round"/>
+        <line x1="94" y1="92" x2="112" y2="152" stroke="#0026A6" stroke-width="6" stroke-linecap="round"/>
+        <line x1="94" y1="92" x2="94" y2="156" stroke="#0026A6" stroke-width="5" stroke-linecap="round"/>
+        <rect x="76" y="76" width="32" height="14" rx="4" fill="#0026A6"/>
+        <circle cx="132" cy="84" r="14" fill="#ffffff" stroke="#0026A6" stroke-width="4"/>
+        <path d="M114 146 C114 114, 152 110, 152 146" fill="#ffffff" stroke="#0026A6" stroke-width="5"/>
+        <text x="100" y="27" text-anchor="middle" font-family="Times New Roman, serif" font-weight="900" font-size="15" fill="#0026A6">WADY ELRAYAN</text>
+        <text x="100" y="185" text-anchor="middle" font-family="Times New Roman, serif" font-weight="900" font-size="15" fill="#F27D16">GEOMATICS</text>
+      </svg>
+    `;
+
+    const DEFAULT_SLOGAN_SVG = `
+      <svg viewBox="0 0 360 95" xmlns="http://www.w3.org/2000/svg" class="h-full w-auto max-w-full brand-transparent">
+        <text x="180" y="45" text-anchor="middle" font-family="Times New Roman, serif" font-weight="900" font-size="38" fill="#0026A6">wady elrayan</text>
+        <rect x="24" y="55" width="96" height="6" rx="3" fill="#F27D16"/>
+        <rect x="132" y="55" width="112" height="6" rx="3" fill="#F27D16"/>
+        <rect x="256" y="55" width="80" height="6" rx="3" fill="#F27D16"/>
+        <text x="180" y="84" text-anchor="middle" font-family="Times New Roman, serif" font-weight="800" font-size="21" fill="#0026A6" letter-spacing="10">geomatics</text>
+      </svg>
+    `;
+
+    const DEFAULT_SETTINGS = {
+      prefix: 'WR-2026-',
+      nextSeq: 1,
+      showWatermark: true,
+      footerText: 'هذه الوثيقة ملك حصري لشركة WADY ELRAYAN GEOMATICS. يحظر تداولها أو الإفصاح عن محتواها خارج نطاق العمل الرسمي.',
+      customLogo: '',
+      customSlogan: ''
+    };
+
+    const SEED_USERS = [
+      {
+        id: 'u_admin',
+        username: 'admin',
+        password: 'admin123',
+        fullName: 'د. محمد الكومي',
+        role: 'admin',
+        department: 'الإدارة العليا',
+        jobTitle: 'المدير العام',
+        phone: '',
+        joinedAt: '2024-01-01',
+        photo: '',
+        active: true
+      },
+      {
+        id: 'u_ahmed',
+        username: 'ahmed',
+        password: '1234',
+        fullName: 'أحمد الكومي',
+        role: 'employee',
+        department: 'المكتب الفني',
+        jobTitle: 'مهندس مكتب فني ونظم معلومات',
+        phone: '',
+        joinedAt: '2025-01-01',
+        photo: '',
+        active: true
+      },
+      {
+        id: 'u_ammar',
+        username: 'ammar',
+        password: '1234',
+        fullName: 'عمار القصبي',
+        role: 'employee',
+        department: 'المساحة',
+        jobTitle: 'مهندس مساحة',
+        phone: '',
+        joinedAt: '2025-01-01',
+        photo: '',
+        active: true
+      },
+      {
+        id: 'u_karim',
+        username: 'karim',
+        password: '1234',
+        fullName: 'كريم البيلي',
+        role: 'employee',
+        department: 'المكتب الفني',
+        jobTitle: 'أخصائي GIS ومساحة',
+        phone: '',
+        joinedAt: '2025-01-01',
+        photo: '',
+        active: true
+      },
+      {
+        id: 'u_youssef',
+        username: 'youssef',
+        password: '1234',
+        fullName: 'يوسف سليط',
+        role: 'employee',
+        department: 'المكتب الفني',
+        jobTitle: 'تسويق ونظم معلومات',
+        phone: '',
+        joinedAt: '2025-01-01',
+        photo: '',
+        active: true
+      }
+    ];
+
+    // Live Cloud State synced via Firestore onSnapshot
+    const CloudState = {
+      ready: false,
+      status: 'connecting', // 'connecting' | 'connected' | 'error'
+      errorMsg: '',
+      settings: { ...DEFAULT_SETTINGS },
+      users: [],
+      tasks: [],
+      reports: []
+    };
+
+    // Runtime UI State
+    const ui = {
+      currentUser: null,
+      activeView: null,
+      previousView: null,
+      activeReport: null,
+      isReadOnlyReport: false,
+      workloadDept: 'all',
+      workloadStatus: 'all',
+      adminTaskStatus: 'all',
+      tempEmployeePhoto: '',
+      sessionRestoredOnce: false,
+      liveClockInterval: null
+    };
+
+    // ============================================================
+    // 3. UTILITIES (SAFE ESCAPING, FORMATTING, TOASTS, MODALS)
+    // ============================================================
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDateDDMMYYYY(d = new Date()) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd} / ${mm} / ${yyyy}`;
+    }
+
+    function formatTime12H(d = new Date()) {
+      let h = d.getHours();
+      const m = String(d.getMinutes()).padStart(2, '0');
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      return `${String(h).padStart(2, '0')}:${m} ${ampm}`;
+    }
+
+    function formatReportNumber(prefix, seq) {
+      return `${prefix || 'WR-2026-'}${String(seq || 1).padStart(4, '0')}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const styles = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-red-600 text-white',
+        info: 'bg-brand-navy text-white'
+      };
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        info: 'fa-circle-info'
+      };
+      const el = document.createElement('div');
+      el.className = `toast-enter px-4 py-3 rounded-2xl shadow-xl text-xs font-bold flex items-center gap-2.5 ${styles[type] || styles.info}`;
+      el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm"></i><span>${escapeHtml(message)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3400);
+    }
+
+    function openModal({ title, bodyHtml, buttons = [] }) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = bodyHtml;
+      const footer = document.getElementById('modal-footer');
+      footer.innerHTML = '';
+
+      buttons.forEach(btn => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = btn.className || 'px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 transition';
+        b.innerHTML = btn.label;
+        b.onclick = async () => {
+          if (btn.onClick) {
+            const keepOpen = await btn.onClick();
+            if (keepOpen === false) return;
+          }
+          closeModal();
+        };
+        footer.appendChild(b);
+      });
+
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    function copyTextFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('تم نسخ ملخص التقرير بنجاح', 'success');
+      } catch (e) {
+        showToast('تعذر النسخ التلقائي', 'error');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // ============================================================
+    // 4. DARK MODE MANAGEMENT
+    // ============================================================
+    function initTheme() {
+      const saved = localStorage.getItem('wady_theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = saved ? saved === 'dark' : prefersDark;
+      document.documentElement.classList.toggle('dark', isDark);
+      updateThemeIcons();
+    }
+
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('wady_theme', isDark ? 'dark' : 'light');
+      updateThemeIcons();
+    }
+
+    function updateThemeIcons() {
+      const isDark = document.documentElement.classList.contains('dark');
+      document.querySelectorAll('.theme-icon-el').forEach(el => {
+        el.className = `theme-icon-el fa-solid ${isDark ? 'fa-sun' : 'fa-moon'} text-xs`;
+      });
+    }
+
+    // ============================================================
+    // 5. 4-PRIORITY TRANSPARENT BRAND LOADER (ZERO BACKGROUND)
+    // ============================================================
+    function handleBrandImgError(imgEl, kind) {
+      const stage = imgEl.dataset.stage || 'local';
+      if (stage === 'local') {
+        imgEl.dataset.stage = 'drive';
+        imgEl.src = kind === 'logo' ? DRIVE_FALLBACKS.logo : DRIVE_FALLBACKS.slogan;
+        return;
+      }
+      const parent = imgEl.parentElement;
+      if (parent) {
+        parent.innerHTML = kind === 'logo' ? DEFAULT_LOGO_SVG : DEFAULT_SLOGAN_SVG;
+      }
+    }
+
+    function buildBrandHtml(kind) {
+      const s = CloudState.settings || DEFAULT_SETTINGS;
+      const custom = kind === 'logo' ? s.customLogo : s.customSlogan;
+      const cls = kind === 'logo'
+        ? 'w-full h-full object-contain brand-transparent'
+        : 'h-full w-auto max-w-full object-contain brand-transparent';
+
+      // Priority 1: Admin uploaded custom PNG in Firestore
+      if (custom) {
+        return `<img src="${custom}" alt="${kind}" class="${cls}" />`;
+      }
+
+      // Priority 2: Local ./logo.png or ./slogan.png -> Priority 3: Google Drive -> Priority 4: SVG
+      const localSrc = kind === 'logo' ? './logo.png' : './slogan.png';
+      return `<img src="${localSrc}" data-stage="local" alt="${kind}" class="${cls}" onerror="handleBrandImgError(this, '${kind}')" />`;
+    }
+
+    function renderBrandGraphics() {
+      const s = CloudState.settings || DEFAULT_SETTINGS;
+      const logoHtml = buildBrandHtml('logo');
+      const sloganHtml = buildBrandHtml('slogan');
+
+      ['login-logo-slot', 'nav-logo-slot', 'paper-logo-slot', 'settings-logo-preview'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = logoHtml;
+      });
+      ['login-slogan-slot', 'paper-slogan-slot', 'settings-slogan-preview'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = sloganHtml;
+      });
+
+      const wm = document.getElementById('paper-watermark-slot');
+      if (wm) {
+        if (s.showWatermark !== false) {
+          wm.innerHTML = logoHtml;
+          wm.classList.remove('hidden');
+        } else {
+          wm.innerHTML = '';
+          wm.classList.add('hidden');
+        }
+      }
+    }
+
+    // ============================================================
+    // 6. CLOUD STATUS BADGES & FIRESTORE REAL-TIME SYNC
+    // ============================================================
+    function updateCloudStatusUI(status, errorMsg = '') {
+      CloudState.status = status;
+      CloudState.errorMsg = errorMsg;
+
+      const badges = [
+        document.getElementById('login-cloud-badge'),
+        document.getElementById('header-cloud-badge')
+      ];
+
+      badges.forEach(badge => {
+        if (!badge) return;
+        if (status === 'connected') {
+          badge.className = badge.id === 'header-cloud-badge'
+            ? 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+            : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+          badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>متصل بالسحابة</span>`;
+        } else if (status === 'connecting') {
+          badge.className = badge.id === 'header-cloud-badge'
+            ? 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800'
+            : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+          badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span>جاري الاتصال...</span>`;
+        } else {
+          badge.className = badge.id === 'header-cloud-badge'
+            ? 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-red-100 text-red-700'
+            : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-700';
+          badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-600"></span><span>خطأ في الاتصال</span>`;
+        }
+      });
+
+      const loginErrBox = document.getElementById('login-cloud-error');
+      const loginErrMsg = document.getElementById('login-cloud-error-msg');
+      const appErrBox = document.getElementById('app-cloud-error');
+      const appErrMsg = document.getElementById('app-cloud-error-msg');
+
+      if (status === 'error') {
+        if (loginErrBox && loginErrMsg) {
+          loginErrMsg.textContent = errorMsg;
+          loginErrBox.classList.remove('hidden');
+        }
+        if (appErrBox && appErrMsg) {
+          appErrMsg.textContent = errorMsg;
+          appErrBox.classList.remove('hidden');
+        }
+      } else {
+        if (loginErrBox) loginErrBox.classList.add('hidden');
+        if (appErrBox) appErrBox.classList.add('hidden');
+      }
+    }
+
+    function formatFirestoreError(err) {
+      if (err && err.code === 'permission-denied') {
+        return 'صلاحيات Firestore Rules تمنع القراءة/الكتابة حالياً. افتح لوحة Firebase ← Firestore Database ← Rules وتأكد من السماح بالقراءة والكتابة (Test Mode أو قواعد المشروع).';
+      }
+      return 'تحقق من اتصالك بالإنترنت وإعدادات مشروع Firebase ثم أعد تحميل الصفحة.';
+    }
+
+    async function seedInitialCloudDataIfNeeded() {
+      const usersSnap = await db.collection('users').limit(1).get();
+      if (usersSnap.empty) {
+        const batch = db.batch();
+        SEED_USERS.forEach(u => {
+          batch.set(db.collection('users').doc(u.id), u);
+        });
+        batch.set(db.collection('settings').doc('main'), DEFAULT_SETTINGS);
+        await batch.commit();
+      } else {
+        const settingsDoc = await db.collection('settings').doc('main').get();
+        if (!settingsDoc.exists) {
+          await db.collection('settings').doc('main').set(DEFAULT_SETTINGS);
+        }
+      }
+    }
+
+    async function initCloudSync() {
+      if (!db) {
+        updateCloudStatusUI('error', 'لم يتم تحميل مكتبة Firebase بنجاح. تحقق من الاتصال بالإنترنت.');
+        return;
+      }
+
+      updateCloudStatusUI('connecting');
+      try {
+        await seedInitialCloudDataIfNeeded();
+      } catch (err) {
+        console.error('Seed check error:', err);
+        updateCloudStatusUI('error', formatFirestoreError(err));
+        return;
+      }
+
+      // 1. Live Listener: settings/main
+      db.collection('settings').doc('main').onSnapshot(
+        doc => {
+          CloudState.settings = doc.exists ? { ...DEFAULT_SETTINGS, ...doc.data() } : { ...DEFAULT_SETTINGS };
+          updateCloudStatusUI('connected');
+          renderBrandGraphics();
+          if (ui.activeView === 'admin-settings') syncSettingsUI();
+          if (ui.activeView === 'report-editor' && !ui.isReadOnlyReport && ui.activeReport) {
+            ui.activeReport.reportNumber = formatReportNumber(CloudState.settings.prefix, CloudState.settings.nextSeq);
+            document.getElementById('paper-report-number').textContent = ui.activeReport.reportNumber;
+            document.getElementById('paper-footer-text').textContent = CloudState.settings.footerText || '';
+          }
+        },
+        err => updateCloudStatusUI('error', formatFirestoreError(err))
+      );
+
+      // 2. Live Listener: users
+      db.collection('users').onSnapshot(
+        snap => {
+          CloudState.users = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          CloudState.ready = true;
+          updateCloudStatusUI('connected');
+
+          // Auto-restore session once on load
+          if (!ui.sessionRestoredOnce) {
+            ui.sessionRestoredOnce = true;
+            const savedUsername = localStorage.getItem(SESSION_KEY);
+            if (savedUsername) {
+              const found = CloudState.users.find(u => u.username.toLowerCase() === savedUsername.toLowerCase() && u.active);
+              if (found) {
+                enterAppAsUser(found, false);
+              } else {
+                localStorage.removeItem(SESSION_KEY);
+              }
+            }
+          } else if (ui.currentUser) {
+            // Auto-logout immediately if disabled or deleted by Admin
+            const liveUser = CloudState.users.find(u => u.id === ui.currentUser.id);
+            if (!liveUser || !liveUser.active) {
+              logout(true);
+              showToast('تم إيقاف أو حذف حسابك من قبل الإدارة. تم تسجيل الخروج تلقائياً.', 'error');
+              return;
+            }
+            ui.currentUser = liveUser;
+            document.getElementById('nav-user-name').textContent = liveUser.fullName;
+            document.getElementById('nav-user-meta').textContent = `${liveUser.department} • ${liveUser.jobTitle}`;
+          }
+
+          refreshActiveView();
+        },
+        err => updateCloudStatusUI('error', formatFirestoreError(err))
+      );
+
+      // 3. Live Listener: tasks
+      db.collection('tasks').onSnapshot(
+        snap => {
+          CloudState.tasks = snap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          renderNavigation();
+          refreshActiveView();
+        },
+        err => updateCloudStatusUI('error', formatFirestoreError(err))
+      );
+
+      // 4. Live Listener: reports
+      db.collection('reports').onSnapshot(
+        snap => {
+          CloudState.reports = snap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          refreshActiveView();
+        },
+        err => updateCloudStatusUI('error', formatFirestoreError(err))
+      );
+    }
+
+    function refreshActiveView() {
+      if (!ui.currentUser || !ui.activeView) return;
+      if (ui.activeView === 'workload') renderWorkloadDashboard();
+      if (ui.activeView === 'admin-tasks') renderAdminTasksList();
+      if (ui.activeView === 'admin-archive') renderAdminArchiveTable();
+      if (ui.activeView === 'admin-employees') renderAdminEmployeesTable();
+      if (ui.activeView === 'emp-tasks') renderEmployeeTasksInbox();
+      if (ui.activeView === 'emp-reports') renderEmployeeReportsList();
+    }
+
+    // ============================================================
+    // 7. AUTHENTICATION & NAVIGATION
+    // ============================================================
+    function toggleLoginPasswordVisibility() {
+      const inp = document.getElementById('login-password');
+      const icon = document.getElementById('login-eye-icon');
+      const isPass = inp.type === 'password';
+      inp.type = isPass ? 'text' : 'password';
+      icon.className = isPass ? 'fa-solid fa-eye-slash text-xs' : 'fa-solid fa-eye text-xs';
+    }
+
+    function handleLoginSubmit(event) {
+      event.preventDefault();
+      const errBox = document.getElementById('login-error');
+      const errText = document.getElementById('login-error-text');
+
+      if (!CloudState.ready) {
+        errText.textContent = 'جاري الاتصال بقاعدة البيانات، يرجى الانتظار لحظة والمحاولة مرة أخرى.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const username = document.getElementById('login-username').value.trim().toLowerCase();
+      const password = document.getElementById('login-password').value;
+
+      const user = CloudState.users.find(u => u.username.toLowerCase() === username && u.password === password);
+      if (!user) {
+        errText.textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (!user.active) {
+        errText.textContent = 'تم إيقاف هذا الحساب من قبل الإدارة.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      errBox.classList.add('hidden');
+      localStorage.setItem(SESSION_KEY, user.username);
+      enterAppAsUser(user, true);
+    }
+
+    function enterAppAsUser(user, showWelcome) {
+      ui.currentUser = user;
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+
+      document.getElementById('nav-user-name').textContent = user.fullName;
+      document.getElementById('nav-user-meta').textContent = `${user.department} • ${user.jobTitle}`;
+
+      renderNavigation();
+      if (user.role === 'admin') {
+        switchView('workload');
+      } else {
+        switchView('emp-tasks');
+      }
+      if (showWelcome) showToast(`أهلاً بك يا ${user.fullName}`, 'success');
+    }
+
+    function logout(silent = false) {
+      localStorage.removeItem(SESSION_KEY);
+      ui.currentUser = null;
+      ui.activeView = null;
+      ui.activeReport = null;
+      stopLiveClock();
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+      document.getElementById('login-password').value = '';
+      if (!silent) showToast('تم تسجيل الخروج بنجاح', 'info');
+    }
+
+    function getEmployeeActiveTasksCount(empId) {
+      return CloudState.tasks.filter(t => t.employeeId === empId && t.status !== 'completed').length;
+    }
+
+    function renderNavigation() {
+      if (!ui.currentUser) return;
+      const isAdmin = ui.currentUser.role === 'admin';
+      const empPendingCount = isAdmin ? 0 : getEmployeeActiveTasksCount(ui.currentUser.id);
+
+      const items = isAdmin
+        ? [
+            { id: 'workload', label: 'ضغط العمل', icon: 'fa-gauge-high' },
+            { id: 'admin-tasks', label: 'إدارة المهام', icon: 'fa-list-check' },
+            { id: 'admin-archive', label: 'أرشيف التقارير', icon: 'fa-box-archive' },
+            { id: 'admin-employees', label: 'الموظفون', icon: 'fa-users-gear' },
+            { id: 'admin-settings', label: 'الإعدادات', icon: 'fa-sliders' },
+            { id: 'new-report-action', label: 'إصدار تقرير جديد', icon: 'fa-file-circle-plus', highlight: true }
+          ]
+        : [
+            { id: 'emp-tasks', label: 'صندوق المهام الواردة', icon: 'fa-inbox', badge: empPendingCount },
+            { id: 'new-report-action', label: 'إصدار تقرير جديد', icon: 'fa-file-circle-plus', highlight: true },
+            { id: 'emp-reports', label: 'تقاريري السابقة', icon: 'fa-folder-open' },
+            { id: 'emp-profile-action', label: 'ملفي الشخصي', icon: 'fa-id-card' }
+          ];
+
+      const renderButtons = () => items.map(item => {
+        const isActive = ui.activeView === item.id || (item.id === 'new-report-action' && ui.activeView === 'report-editor' && !ui.isReadOnlyReport);
+        const baseCls = 'px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap';
+        const stateCls = isActive
+          ? 'bg-brand-blue text-white shadow-sm'
+          : item.highlight
+            ? 'bg-brand-orange/15 text-brand-orange hover:bg-brand-orange hover:text-white'
+            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800';
+        const badgeHtml = item.badge > 0
+          ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white leading-none">${item.badge}</span>`
+          : '';
+        const clickHandler = item.id === 'new-report-action'
+          ? 'startNewReport()'
+          : item.id === 'emp-profile-action'
+            ? `openEmployeeProfileModal('${ui.currentUser.id}')`
+            : `switchView('${item.id}')`;
+        return `<button onclick="${clickHandler}" class="${baseCls} ${stateCls}"><i class="fa-solid ${item.icon}"></i><span>${item.label}</span>${badgeHtml}</button>`;
+      }).join('');
+
+      document.getElementById('desktop-nav').innerHTML = renderButtons();
+      document.getElementById('mobile-nav').innerHTML = renderButtons();
+    }
+
+    function switchView(viewId) {
+      const allViews = [
+        'workload', 'admin-tasks', 'admin-archive', 'admin-employees',
+        'admin-settings', 'emp-tasks', 'emp-reports', 'report-editor'
+      ];
+      if (ui.activeView && ui.activeView !== 'report-editor') {
+        ui.previousView = ui.activeView;
+      }
+      if (viewId !== 'report-editor') stopLiveClock();
+      ui.activeView = viewId;
+
+      allViews.forEach(v => {
+        const el = document.getElementById(`view-${v}`);
+        if (el) el.classList.toggle('hidden', v !== viewId);
+      });
+
+      renderNavigation();
+
+      if (viewId === 'workload') renderWorkloadDashboard();
+      if (viewId === 'admin-tasks') renderAdminTasksList();
+      if (viewId === 'admin-archive') renderAdminArchiveTable();
+      if (viewId === 'admin-employees') renderAdminEmployeesTable();
+      if (viewId === 'admin-settings') syncSettingsUI();
+      if (viewId === 'emp-tasks') renderEmployeeTasksInbox();
+      if (viewId === 'emp-reports') renderEmployeeReportsList();
+    }
+
+    // ============================================================
+    // 8. ADMIN VIEW 1: WORKLOAD DASHBOARD
+    // ============================================================
+    function setWorkloadFilter(kind, value) {
+      if (kind === 'dept') ui.workloadDept = value;
+      if (kind === 'status') ui.workloadStatus = value;
+      renderWorkloadDashboard();
+    }
+
+    function renderWorkloadDashboard() {
+      const employees = CloudState.users.filter(u => u.role === 'employee' && u.active);
+      const activeTasksAll = CloudState.tasks.filter(t => t.status !== 'completed');
+      const freeCount = employees.filter(e => getEmployeeActiveTasksCount(e.id) === 0).length;
+      const busyCount = employees.length - freeCount;
+
+      document.getElementById('workload-kpis').innerHTML = `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="text-[11px] font-bold text-slate-500">إجمالي الموظفين</div>
+          <div class="text-2xl font-black text-brand-navy dark:text-white mt-1 font-code">${employees.length}</div>
+        </div>
+        <div class="bg-amber-50 dark:bg-amber-950/30 rounded-2xl p-4 border border-amber-200 dark:border-amber-800 shadow-sm">
+          <div class="text-[11px] font-bold text-amber-700 dark:text-amber-300">مشغولون بمهام</div>
+          <div class="text-2xl font-black text-amber-700 dark:text-amber-300 mt-1 font-code">${busyCount}</div>
+        </div>
+        <div class="bg-emerald-50 dark:bg-emerald-950/30 rounded-2xl p-4 border border-emerald-200 dark:border-emerald-800 shadow-sm">
+          <div class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">متاحون الآن</div>
+          <div class="text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-1 font-code">${freeCount}</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="text-[11px] font-bold text-slate-500">مهام نشطة</div>
+          <div class="text-2xl font-black text-brand-blue dark:text-blue-400 mt-1 font-code">${activeTasksAll.length}</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm col-span-2 md:col-span-1">
+          <div class="text-[11px] font-bold text-slate-500">تقارير صادرة</div>
+          <div class="text-2xl font-black text-brand-orange mt-1 font-code">${CloudState.reports.length}</div>
+        </div>
+      `;
+
+      document.querySelectorAll('.wdept-btn').forEach(btn => {
+        const active = btn.dataset.wdept === ui.workloadDept;
+        btn.className = `wdept-btn px-3 py-1.5 rounded-xl text-xs font-bold transition ${active ? 'bg-brand-blue text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'}`;
+      });
+      document.querySelectorAll('.wstatus-btn').forEach(btn => {
+        const active = btn.dataset.wstatus === ui.workloadStatus;
+        btn.className = `wstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition ${active ? 'bg-brand-orange text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'}`;
+      });
+
+      const filtered = employees.filter(e => {
+        const activeCount = getEmployeeActiveTasksCount(e.id);
+        if (ui.workloadDept !== 'all' && e.department !== ui.workloadDept) return false;
+        if (ui.workloadStatus === 'free' && activeCount > 0) return false;
+        if (ui.workloadStatus === 'busy' && activeCount === 0) return false;
+        return true;
+      });
+
+      const grid = document.getElementById('workload-grid');
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="col-span-full text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500">لا يوجد موظفون مطابقون للفلتر المختار</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(emp => {
+        const activeTasks = CloudState.tasks.filter(t => t.employeeId === emp.id && t.status !== 'completed');
+        const count = activeTasks.length;
+        const empReports = CloudState.reports.filter(r => r.officerId === emp.id).length;
+
+        const statusBadge = count === 0
+          ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">متاح</span>'
+          : `<span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${count === 1 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300' : 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300'}">مشغول (${count})</span>`;
+
+        const barColor = count === 0 ? 'bg-emerald-500' : count === 1 ? 'bg-amber-500' : 'bg-red-600';
+        const barWidth = count === 0 ? '8%' : Math.min(100, count * 35) + '%';
+
+        const deptColor = emp.department === 'المساحة'
+          ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300'
+          : 'bg-blue-100 text-brand-blue dark:bg-blue-950/50 dark:text-blue-300';
+
+        const activeListHtml = activeTasks.length > 0
+          ? `<div class="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              ${activeTasks.slice(0, 2).map(t => `
+                <div class="text-[11px] bg-slate-50 dark:bg-slate-800/70 rounded-xl p-2 flex items-center justify-between gap-2">
+                  <span class="font-bold truncate">${escapeHtml(t.project)}</span>
+                  <span class="text-[10px] font-code text-slate-500 shrink-0">${escapeHtml(t.dueDate || '')}</span>
+                </div>
+              `).join('')}
+            </div>`
+          : `<div class="text-[11px] text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-xl p-2.5 font-semibold">لا توجد مهام نشطة حالياً — جاهز لاستلام مهام جديدة</div>`;
+
+        return `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3.5">
+            <div class="space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-black text-brand-navy dark:text-white">${escapeHtml(emp.fullName)}</h3>
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                    <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${deptColor}">${escapeHtml(emp.department)}</span>
+                    <span class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">${escapeHtml(emp.jobTitle)}</span>
+                  </div>
+                </div>
+                ${statusBadge}
+              </div>
+
+              <div>
+                <div class="flex justify-between text-[11px] font-bold text-slate-500 mb-1">
+                  <span>ضغط العمل الحالي</span>
+                  <span class="font-code">${count} مهام نشطة • ${empReports} تقارير</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div class="h-full rounded-full ${barColor} transition-all" style="width: ${barWidth}"></div>
+                </div>
+              </div>
+
+              ${activeListHtml}
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button onclick="openAssignTaskModal('${emp.id}')"
+                class="flex-1 py-2 rounded-xl bg-brand-blue/10 hover:bg-brand-blue text-brand-blue dark:text-blue-300 hover:text-white text-xs font-extrabold transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-paper-plane"></i>
+                <span>إسناد مهمة</span>
+              </button>
+              <button onclick="openEmployeeProfileModal('${emp.id}')" title="ملف الموظف"
+                class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-brand-orange hover:text-white text-slate-700 dark:text-slate-200 text-xs font-extrabold transition flex items-center gap-1.5">
+                <i class="fa-solid fa-id-card"></i>
+                <span>ملف الموظف</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ============================================================
+    // 9. ADMIN VIEW 2: TASKS MANAGEMENT
+    // ============================================================
+    function setAdminTaskFilter(kind, value) {
+      if (kind === 'status') ui.adminTaskStatus = value;
+      renderAdminTasksList();
+    }
+
+    function openAssignTaskModal(preselectEmpId = '') {
+      const employees = CloudState.users.filter(u => u.role === 'employee' && u.active);
+      if (employees.length === 0) {
+        showToast('لا يوجد موظفون نشطون لإسناد المهام إليهم', 'error');
+        return;
+      }
+
+      const optionsHtml = employees.map(emp => {
+        const activeCount = getEmployeeActiveTasksCount(emp.id);
+        const loadLabel = activeCount === 0 ? 'متاح' : `مشغول: ${activeCount} مهام`;
+        const selected = emp.id === preselectEmpId ? 'selected' : '';
+        return `<option value="${emp.id}" ${selected}>${escapeHtml(emp.fullName)} — ${escapeHtml(emp.department)} (${loadLabel})</option>`;
+      }).join('');
+
+      const todayISO = new Date().toISOString().split('T')[0];
+
+      openModal({
+        title: 'إسناد مهمة جديدة لموظف',
+        bodyHtml: `
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block font-bold mb-1">اختر الموظف (يظهر ضغط العمل الحالي بجانب الاسم)</label>
+              <select id="task-emp-id" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold focus:outline-none focus:border-brand-blue">
+                ${optionsHtml}
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold mb-1">اسم المشروع</label>
+              <input id="task-project" type="text" placeholder="مثال: الرفع المساحي لأرض مطوبس"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:border-brand-blue" />
+            </div>
+            <div>
+              <label class="block font-bold mb-1">عنوان المهمة</label>
+              <input id="task-title" type="text" placeholder="مثال: إعداد لوحة الكنتور وحساب الكميات"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:border-brand-blue" />
+            </div>
+            <div>
+              <label class="block font-bold mb-1">تفاصيل وتعليمات التنفيذ</label>
+              <textarea id="task-details" rows="3" placeholder="اكتب المتطلبات التفصيلية للموظف..."
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:border-brand-blue"></textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold mb-1">تاريخ التسليم المطلوب</label>
+                <input id="task-due" type="date" value="${todayISO}"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-code focus:outline-none focus:border-brand-blue" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">الأولوية</label>
+                <select id="task-priority" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold">
+                  <option value="high">عاجل</option>
+                  <option value="medium" selected>متوسط</option>
+                  <option value="low">عادي</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        `,
+        buttons: [
+          { label: 'إلغاء' },
+          {
+            label: '<i class="fa-solid fa-paper-plane ml-1"></i> إرسال المهمة',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-brand-blue hover:bg-brand-navy text-white transition',
+            onClick: async () => {
+              const employeeId = document.getElementById('task-emp-id').value;
+              const project = document.getElementById('task-project').value.trim();
+              const title = document.getElementById('task-title').value.trim();
+              const details = document.getElementById('task-details').value.trim();
+              const dueDate = document.getElementById('task-due').value;
+              const priority = document.getElementById('task-priority').value;
+
+              if (!project || !title) {
+                showToast('يرجى إدخال اسم المشروع وعنوان المهمة', 'error');
+                return false;
+              }
+
+              const emp = CloudState.users.find(u => u.id === employeeId);
+              const taskId = 't_' + Date.now();
+              try {
+                await db.collection('tasks').doc(taskId).set({
+                  id: taskId,
+                  employeeId,
+                  employeeDept: emp ? emp.department : '',
+                  project,
+                  title,
+                  details,
+                  dueDate,
+                  priority,
+                  status: 'new',
+                  createdAt: `${formatDateDDMMYYYY()} ${formatTime12H()}`,
+                  createdAtMs: Date.now(),
+                  reportId: null,
+                  reportNumber: null
+                });
+                showToast('تم إرسال المهمة بنجاح وظهرت في صندوق الموظف فوراً', 'success');
+              } catch (err) {
+                showToast('فشل إرسال المهمة: ' + formatFirestoreError(err), 'error');
+                return false;
+              }
+            }
+          }
+        ]
+      });
+    }
+
+    function getTaskStatusBadge(status) {
+      if (status === 'new') return '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-blue-100 text-brand-blue">جديدة</span>';
+      if (status === 'in_progress') return '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">قيد التنفيذ</span>';
+      return '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700">مكتملة بتقرير</span>';
+    }
+
+    function getPriorityBadge(priority) {
+      if (priority === 'high') return '<span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-red-100 text-red-700">عاجل</span>';
+      if (priority === 'medium') return '<span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-orange-100 text-orange-700">متوسط</span>';
+      return '<span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-100 text-slate-600">عادي</span>';
+    }
+
+    function renderAdminTasksList() {
+      document.querySelectorAll('.atstatus-btn').forEach(btn => {
+        const active = btn.dataset.atstatus === ui.adminTaskStatus;
+        btn.className = `atstatus-btn px-3 py-1.5 rounded-xl text-xs font-bold transition ${active ? 'bg-brand-blue text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`;
+      });
+
+      const deptFilter = document.getElementById('admin-tasks-dept-filter')?.value || 'all';
+      const tasks = CloudState.tasks.filter(t => {
+        if (ui.adminTaskStatus !== 'all' && t.status !== ui.adminTaskStatus) return false;
+        const emp = CloudState.users.find(u => u.id === t.employeeId);
+        const dept = emp ? emp.department : (t.employeeDept || '');
+        if (deptFilter !== 'all' && dept !== deptFilter) return false;
+        return true;
+      });
+
+      const container = document.getElementById('admin-tasks-list');
+      if (tasks.length === 0) {
+        container.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500">لا توجد مهام مطابقة للفلتر الحالي</div>`;
+        return;
+      }
+
+      container.innerHTML = tasks.map(t => {
+        const emp = CloudState.users.find(u => u.id === t.employeeId);
+        const empLabel = emp ? `${emp.fullName} (${emp.department})` : 'موظف محذوف';
+        return `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-start justify-between gap-4">
+            <div class="space-y-1.5 flex-1 min-w-[240px]">
+              <div class="flex flex-wrap items-center gap-2">
+                ${getTaskStatusBadge(t.status)}
+                ${getPriorityBadge(t.priority)}
+                <span class="text-[11px] font-bold text-slate-500">إلى: <strong class="text-brand-navy dark:text-white">${escapeHtml(empLabel)}</strong></span>
+                <span class="text-[11px] font-code text-slate-400">التسليم: ${escapeHtml(t.dueDate || '—')}</span>
+              </div>
+              <div class="text-sm font-black text-brand-navy dark:text-white">${escapeHtml(t.title)}</div>
+              <div class="text-xs font-bold text-brand-blue dark:text-blue-400">المشروع: ${escapeHtml(t.project)}</div>
+              ${t.details ? `<p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${escapeHtml(t.details)}</p>` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              ${t.reportId ? `
+                <button onclick="openReportById('${t.reportId}')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-file-pdf"></i>
+                  <span>فتح التقرير (${escapeHtml(t.reportNumber || '')})</span>
+                </button>
+              ` : ''}
+              <button onclick="deleteTaskById('${t.id}')" title="حذف المهمة" class="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-600 text-red-700 dark:text-red-300 hover:text-white text-xs font-bold transition">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function deleteTaskById(taskId) {
+      openModal({
+        title: 'تأكيد حذف المهمة',
+        bodyHtml: '<p class="text-xs">هل أنت متأكد من حذف هذه المهمة نهائياً من السحابة؟</p>',
+        buttons: [
+          { label: 'إلغاء' },
+          {
+            label: 'حذف المهمة',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition',
+            onClick: async () => {
+              try {
+                await db.collection('tasks').doc(taskId).delete();
+                showToast('تم حذف المهمة بنجاح', 'info');
+              } catch (err) {
+                showToast('تعذر حذف المهمة', 'error');
+              }
+            }
+          }
+        ]
+      });
+    }
+
+    // ============================================================
+    // 10. ADMIN VIEW 3: ARCHIVE, CSV & JSON BACKUP / RESTORE
+    // ============================================================
+    function renderAdminArchiveTable() {
+      const q = (document.getElementById('archive-search')?.value || '').trim().toLowerCase();
+      const dept = document.getElementById('archive-dept-filter')?.value || 'all';
+
+      const filtered = CloudState.reports.filter(r => {
+        if (dept !== 'all' && r.officerDept !== dept) return false;
+        if (!q) return true;
+        return (
+          (r.reportNumber || '').toLowerCase().includes(q) ||
+          (r.project || '').toLowerCase().includes(q) ||
+          (r.subject || '').toLowerCase().includes(q) ||
+          (r.officerName || '').toLowerCase().includes(q)
+        );
+      });
+
+      document.getElementById('archive-count').textContent = filtered.length;
+      const tbody = document.getElementById('admin-archive-tbody');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-slate-500 font-bold">لا توجد تقارير مطابقة للبحث</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+          <td class="py-3 px-4 font-code font-extrabold text-brand-blue dark:text-blue-400 whitespace-nowrap">${escapeHtml(r.reportNumber)}</td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            <div class="font-code font-bold">${escapeHtml(r.dateStr)}</div>
+            <div class="text-[10px] text-slate-400 font-code">${escapeHtml(r.timeStr || '')}</div>
+          </td>
+          <td class="py-3 px-4">
+            <div class="font-extrabold text-brand-navy dark:text-white">${escapeHtml(r.project)}</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(r.subject)}</div>
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            <div class="font-bold">${escapeHtml(r.officerName)}</div>
+            <div class="text-[10px] text-slate-500">${escapeHtml(r.officerDept)} • ${escapeHtml(r.officerJobTitle || '')}</div>
+          </td>
+          <td class="py-3 px-4 text-center font-code font-bold">
+            ${(r.photos && r.photos.length) ? `<span class="px-2 py-0.5 rounded-lg bg-orange-100 text-orange-700">${r.photos.length} صور</span>` : '<span class="text-slate-400">—</span>'}
+          </td>
+          <td class="py-3 px-4 text-center">
+            <div class="inline-flex items-center gap-1.5">
+              <button onclick="openReportById('${r.id}')" class="px-2.5 py-1.5 rounded-lg bg-brand-blue/10 text-brand-blue dark:text-blue-300 hover:bg-brand-blue hover:text-white font-bold transition">معاينة / PDF</button>
+              <button onclick="shareReportByIdWhatsApp('${r.id}')" title="مشاركة واتساب" class="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-600 hover:text-white font-bold transition"><i class="fa-brands fa-whatsapp"></i></button>
+              <button onclick="confirmDeleteReport('${r.id}')" title="حذف التقرير" class="px-2.5 py-1.5 rounded-lg bg-red-100 text-red-700 hover:bg-red-600 hover:text-white font-bold transition"><i class="fa-solid fa-trash"></i></button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function confirmDeleteReport(reportId) {
+      const rep = CloudState.reports.find(r => r.id === reportId);
+      if (!rep) return;
+      openModal({
+        title: `تأكيد حذف التقرير (${rep.reportNumber})`,
+        bodyHtml: `<p class="text-xs leading-relaxed">هل أنت متأكد من حذف التقرير رقم <strong class="font-code">${escapeHtml(rep.reportNumber)}</strong> الخاص بمشروع <strong>${escapeHtml(rep.project || '—')}</strong> نهائياً من السحابة؟</p>`,
+        buttons: [
+          { label: 'إلغاء' },
+          {
+            label: '<i class="fa-solid fa-trash ml-1"></i> حذف نهائي',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition',
+            onClick: async () => {
+              try {
+                await db.collection('reports').doc(reportId).delete();
+                showToast(`تم حذف التقرير ${rep.reportNumber}`, 'info');
+              } catch (err) {
+                showToast('تعذر حذف التقرير', 'error');
+              }
+            }
+          }
+        ]
+      });
+    }
+
+    function exportArchiveCSV() {
+      const headers = ['رقم التقرير', 'التاريخ', 'الوقت', 'المشروع', 'الموضوع', 'المسؤول', 'القسم', 'الوظيفة', 'عدد الصور'];
+      const rows = CloudState.reports.map(r => [
+        r.reportNumber, r.dateStr, r.timeStr || '', r.project, r.subject,
+        r.officerName, r.officerDept, r.officerJobTitle || '', (r.photos || []).length
+      ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `WadyElRayan_Archive_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('تم تصدير سجل الأرشيف (Excel / CSV) لحفظه على هارد الشركة', 'success');
+    }
+
+    function exportBackupJSON() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        settings: CloudState.settings,
+        users: CloudState.users,
+        tasks: CloudState.tasks,
+        reports: CloudState.reports
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `WadyElRayan_CloudBackup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('تم حفظ النسخة الاحتياطية الكاملة (JSON)', 'success');
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed.users || !parsed.reports || !parsed.tasks) throw new Error('invalid');
+          const batch = db.batch();
+          if (parsed.settings) batch.set(db.collection('settings').doc('main'), parsed.settings, { merge: true });
+          parsed.users.forEach(u => batch.set(db.collection('users').doc(u.id), u, { merge: true }));
+          parsed.tasks.forEach(t => batch.set(db.collection('tasks').doc(t.id), t, { merge: true }));
+          parsed.reports.forEach(r => batch.set(db.collection('reports').doc(r.id), r, { merge: true }));
+          await batch.commit();
+          showToast('تمت استعادة النسخة الاحتياطية إلى السحابة بنجاح', 'success');
+        } catch (err) {
+          showToast('ملف النسخة الاحتياطية غير صالح أو تعذر رفعه', 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // ============================================================
+    // 11. ADMIN VIEW 4: EMPLOYEES MANAGEMENT & PRIVATE PROFILE PHOTO
+    // ============================================================
+    function renderAdminEmployeesTable() {
+      const employees = CloudState.users.filter(u => u.role === 'employee');
+      const tbody = document.getElementById('admin-employees-tbody');
+
+      if (employees.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-500 font-bold">لا يوجد موظفون مسجلون حالياً</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = employees.map(u => {
+        const activeCount = getEmployeeActiveTasksCount(u.id);
+        return `
+          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 font-extrabold text-brand-navy dark:text-white">${escapeHtml(u.fullName)}</td>
+            <td class="py-3 px-4 font-code text-slate-600 dark:text-slate-300">${escapeHtml(u.username)}</td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${u.department === 'المساحة' ? 'bg-orange-100 text-orange-800' : 'bg-blue-100 text-brand-blue'}">${escapeHtml(u.department)}</span>
+            </td>
+            <td class="py-3 px-4 font-semibold">${escapeHtml(u.jobTitle)}</td>
+            <td class="py-3 px-4 text-center font-code font-extrabold">${activeCount}</td>
+            <td class="py-3 px-4 text-center">
+              <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${u.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">${u.active ? 'نشط' : 'موقوف'}</span>
+            </td>
+            <td class="py-3 px-4 text-center">
+              <div class="inline-flex items-center gap-1.5">
+                <button onclick="openEmployeeProfileModal('${u.id}')" class="px-2.5 py-1.5 rounded-lg bg-brand-blue/10 text-brand-blue dark:text-blue-300 hover:bg-brand-blue hover:text-white text-[11px] font-bold transition flex items-center gap-1">
+                  <i class="fa-solid fa-id-card text-[10px]"></i>
+                  <span>ملف الموظف</span>
+                </button>
+                <button onclick="openEditEmployeeModal('${u.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-brand-blue hover:text-white text-[11px] font-bold transition">تعديل</button>
+                <button onclick="toggleEmployeeActive('${u.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${u.active ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'}">${u.active ? 'إيقاف' : 'تفعيل'}</button>
+                <button onclick="confirmDeleteEmployee('${u.id}')" class="px-2.5 py-1.5 rounded-lg bg-red-100 text-red-700 hover:bg-red-600 hover:text-white text-[11px] font-bold transition flex items-center gap-1">
+                  <i class="fa-solid fa-trash text-[10px]"></i>
+                  <span>حذف</span>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function compressProfilePhoto(file, maxDim = 300, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleEmpFormPhotoChange(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        ui.tempEmployeePhoto = await compressProfilePhoto(file);
+        updateEmpFormPhotoPreview();
+        showToast('تم تجهيز الصورة الشخصية (تُحفظ داخل ملف الموظف فقط)', 'success');
+      } catch (err) {
+        showToast('تعذر معالجة الصورة المختارة', 'error');
+      }
+      event.target.value = '';
+    }
+
+    function clearEmpFormPhoto() {
+      ui.tempEmployeePhoto = '';
+      updateEmpFormPhotoPreview();
+    }
+
+    function updateEmpFormPhotoPreview() {
+      const box = document.getElementById('emp-form-photo-preview');
+      const clearBtn = document.getElementById('emp-form-photo-clear');
+      if (!box) return;
+      if (ui.tempEmployeePhoto) {
+        box.innerHTML = `<img src="${ui.tempEmployeePhoto}" alt="صورة الموظف" class="w-full h-full object-cover rounded-xl" />`;
+        if (clearBtn) clearBtn.classList.remove('hidden');
+      } else {
+        box.innerHTML = `<i class="fa-solid fa-user text-2xl text-slate-400"></i>`;
+        if (clearBtn) clearBtn.classList.add('hidden');
+      }
+    }
+
+    function openAddEmployeeModal() { openEmployeeFormModal(null); }
+
+    function openEditEmployeeModal(empId) {
+      const emp = CloudState.users.find(u => u.id === empId);
+      if (emp) openEmployeeFormModal(emp);
+    }
+
+    function openEmployeeFormModal(emp) {
+      const isEdit = !!emp;
+      ui.tempEmployeePhoto = emp && emp.photo ? emp.photo : '';
+
+      openModal({
+        title: isEdit ? `تعديل بيانات الموظف: ${emp.fullName}` : 'إضافة موظف جديد',
+        bodyHtml: `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center gap-3.5">
+              <div id="emp-form-photo-preview" class="w-16 h-16 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 flex items-center justify-center overflow-hidden flex-shrink-0">
+                ${ui.tempEmployeePhoto
+                  ? `<img src="${ui.tempEmployeePhoto}" alt="صورة الموظف" class="w-full h-full object-cover rounded-xl" />`
+                  : `<i class="fa-solid fa-user text-2xl text-slate-400"></i>`}
+              </div>
+              <div class="flex-1 space-y-1.5">
+                <div class="font-extrabold text-brand-navy dark:text-white">صورة الموظف <span class="text-[10px] font-bold text-slate-500">(اختيارية — خاصة بملف الموظف فقط)</span></div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-brand-blue hover:bg-brand-navy text-white text-[11px] font-bold transition inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-camera"></i>
+                    <span>اختيار صورة</span>
+                    <input type="file" accept="image/*" class="hidden" onchange="handleEmpFormPhotoChange(event)" />
+                  </label>
+                  <button type="button" id="emp-form-photo-clear" onclick="clearEmpFormPhoto()" class="${ui.tempEmployeePhoto ? '' : 'hidden'} px-2.5 py-1.5 rounded-lg bg-red-100 text-red-700 hover:bg-red-600 hover:text-white text-[11px] font-bold transition">
+                    إزالة
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-bold mb-1">الاسم الكامل (يظهر تلقائياً في خانة المسؤول عن التقرير)</label>
+              <input id="emp-fullname" type="text" value="${escapeHtml(emp ? emp.fullName : '')}" placeholder="مثال: محمد حسن علي"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:border-brand-blue" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold mb-1">اسم المستخدم للدخول</label>
+                <input id="emp-username" type="text" dir="ltr" value="${escapeHtml(emp ? emp.username : '')}" placeholder="mohamed"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-code focus:outline-none focus:border-brand-blue" />
+              </div>
+              <div>
+                <label class="block font-bold mb-1">كلمة المرور</label>
+                <input id="emp-password" type="text" dir="ltr" value="${escapeHtml(emp ? emp.password : '1234')}"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-code focus:outline-none focus:border-brand-blue" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold mb-1">القسم</label>
+                <select id="emp-dept" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold">
+                  ${ALLOWED_DEPARTMENTS.map(d => `<option value="${d}" ${emp && emp.department === d ? 'selected' : ''}>${d}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block font-bold mb-1">الوظيفة</label>
+                <input id="emp-job" type="text" value="${escapeHtml(emp ? emp.jobTitle : '')}" placeholder="مساح / مهندس مكتب فني / تسويق..."
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:border-brand-blue" />
+              </div>
+            </div>
+          </div>
+        `,
+        buttons: [
+          { label: 'إلغاء' },
+          {
+            label: isEdit ? 'حفظ التعديلات' : 'إضافة الموظف',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-brand-blue hover:bg-brand-navy text-white transition',
+            onClick: async () => {
+              const fullName = document.getElementById('emp-fullname').value.trim();
+              const username = document.getElementById('emp-username').value.trim().toLowerCase();
+              const password = document.getElementById('emp-password').value.trim();
+              const department = document.getElementById('emp-dept').value;
+              const jobTitle = document.getElementById('emp-job').value.trim() || 'موظف';
+
+              if (!fullName || !username || !password) {
+                showToast('يرجى ملء الاسم واسم المستخدم وكلمة المرور', 'error');
+                return false;
+              }
+
+              const exists = CloudState.users.find(u => u.username.toLowerCase() === username && (!emp || u.id !== emp.id));
+              if (exists) {
+                showToast('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر', 'error');
+                return false;
+              }
+
+              try {
+                if (isEdit) {
+                  await db.collection('users').doc(emp.id).update({
+                    fullName, username, password, department, jobTitle,
+                    photo: ui.tempEmployeePhoto || ''
+                  });
+                  showToast('تم تحديث بيانات الموظف على السحابة بنجاح', 'success');
+                } else {
+                  const newId = 'u_' + Date.now();
+                  await db.collection('users').doc(newId).set({
+                    id: newId,
+                    fullName, username, password,
+                    role: 'employee',
+                    department, jobTitle,
+                    phone: '',
+                    joinedAt: new Date().toISOString().slice(0, 10),
+                    photo: ui.tempEmployeePhoto || '',
+                    active: true
+                  });
+                  showToast(`تمت إضافة الموظف "${fullName}" بنجاح`, 'success');
+                }
+              } catch (err) {
+                showToast('تعذر حفظ بيانات الموظف', 'error');
+                return false;
+              }
+            }
+          }
+        ]
+      });
+    }
+
+    async function handleProfileDirectPhotoUpload(event, empId) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const compressed = await compressProfilePhoto(file);
+        await db.collection('users').doc(empId).update({ photo: compressed });
+        showToast('تم حفظ الصورة داخل ملف الموظف بنجاح', 'success');
+        setTimeout(() => openEmployeeProfileModal(empId), 120);
+      } catch (err) {
+        showToast('تعذر رفع الصورة', 'error');
+      }
+      event.target.value = '';
+    }
+
+    async function removeEmployeeProfilePhoto(empId) {
+      try {
+        await db.collection('users').doc(empId).update({ photo: '' });
+        showToast('تم حذف الصورة من ملف الموظف', 'info');
+        setTimeout(() => openEmployeeProfileModal(empId), 120);
+      } catch (err) {
+        showToast('تعذر حذف الصورة', 'error');
+      }
+    }
+
+    function openEmployeeProfileModal(empId) {
+      const emp = CloudState.users.find(u => u.id === empId);
+      if (!emp) return;
+
+      const isAdminViewer = ui.currentUser && ui.currentUser.role === 'admin';
+      const empTasks = CloudState.tasks.filter(t => t.employeeId === emp.id);
+      const activeTasks = empTasks.filter(t => t.status !== 'completed');
+      const completedTasks = empTasks.filter(t => t.status === 'completed');
+      const empReports = CloudState.reports.filter(r => r.officerId === emp.id);
+
+      const deptColor = emp.department === 'المساحة'
+        ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300'
+        : 'bg-blue-100 text-brand-blue dark:bg-blue-950/50 dark:text-blue-300';
+
+      const photoBoxHtml = emp.photo
+        ? `<img src="${emp.photo}" alt="${escapeHtml(emp.fullName)}" class="w-full h-full object-cover" />`
+        : `<div class="w-full h-full flex flex-col items-center justify-center text-slate-400 bg-slate-100 dark:bg-slate-800">
+            <i class="fa-solid fa-user text-4xl mb-1"></i>
+            <span class="text-[10px] font-bold">بدون صورة</span>
+          </div>`;
+
+      const adminPhotoControls = isAdminViewer ? `
+        <div class="flex flex-wrap items-center justify-center gap-1.5 mt-2">
+          <label class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-brand-blue hover:bg-brand-navy text-white text-[11px] font-bold transition inline-flex items-center gap-1">
+            <i class="fa-solid fa-camera"></i>
+            <span>${emp.photo ? 'تغيير الصورة' : 'رفع صورة'}</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handleProfileDirectPhotoUpload(event, '${emp.id}')" />
+          </label>
+          ${emp.photo ? `
+            <button type="button" onclick="removeEmployeeProfilePhoto('${emp.id}')" class="px-2.5 py-1.5 rounded-lg bg-red-100 text-red-700 hover:bg-red-600 hover:text-white text-[11px] font-bold transition">
+              حذف
+            </button>
+          ` : ''}
+        </div>
+      ` : '';
+
+      const recentTasksHtml = empTasks.length > 0
+        ? empTasks.slice(0, 4).map(t => `
+            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-brand-navy dark:text-white truncate">${escapeHtml(t.title)}</div>
+                <div class="text-[10px] text-slate-500 truncate">${escapeHtml(t.project)}</div>
+              </div>
+              ${getTaskStatusBadge(t.status)}
+            </div>
+          `).join('')
+        : `<div class="text-center py-3 text-slate-400 font-semibold">لا توجد مهام مسجلة</div>`;
+
+      const recentReportsHtml = empReports.length > 0
+        ? empReports.slice(0, 4).map(r => `
+            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-code font-extrabold text-brand-blue dark:text-blue-400 text-[11px]">${escapeHtml(r.reportNumber)}</div>
+                <div class="font-bold truncate">${escapeHtml(r.project)}</div>
+              </div>
+              <button type="button" onclick="closeModal(); openReportById('${r.id}')" class="px-2.5 py-1 rounded-lg bg-brand-blue/10 hover:bg-brand-blue text-brand-blue dark:text-blue-300 hover:text-white text-[10px] font-bold transition shrink-0">
+                معاينة
+              </button>
+            </div>
+          `).join('')
+        : `<div class="text-center py-3 text-slate-400 font-semibold">لا توجد تقارير صادرة بعد</div>`;
+
+      const footerButtons = [{ label: 'إغلاق' }];
+      if (isAdminViewer && emp.role === 'employee') {
+        footerButtons.unshift({
+          label: '<i class="fa-solid fa-pen-to-square ml-1"></i> تعديل البيانات',
+          className: 'px-4 py-2 rounded-xl text-xs font-bold bg-brand-blue hover:bg-brand-navy text-white transition',
+          onClick: () => { setTimeout(() => openEditEmployeeModal(emp.id), 40); }
+        });
+      }
+
+      openModal({
+        title: `ملف الموظف — ${emp.fullName}`,
+        bodyHtml: `
+          <div class="space-y-4 text-xs">
+            <div class="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div class="flex flex-col items-center shrink-0">
+                <div class="w-28 h-28 rounded-2xl overflow-hidden border-2 border-brand-blue/30 shadow-md bg-white dark:bg-slate-900">
+                  ${photoBoxHtml}
+                </div>
+                ${adminPhotoControls}
+              </div>
+
+              <div class="flex-1 w-full space-y-2 text-center sm:text-right">
+                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <h4 class="text-base font-black text-brand-navy dark:text-white">${escapeHtml(emp.fullName)}</h4>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${emp.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">${emp.active ? 'نشط' : 'موقوف'}</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${deptColor}">${escapeHtml(emp.department)}</span>
+                  <span class="font-bold text-slate-600 dark:text-slate-300">${escapeHtml(emp.jobTitle)}</span>
+                </div>
+                <div class="pt-1 text-[11px] text-slate-600 dark:text-slate-400">
+                  اسم المستخدم: <strong class="font-code text-slate-800 dark:text-slate-200">${escapeHtml(emp.username)}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2.5">
+              <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-center">
+                <div class="text-[10px] font-bold text-amber-800 dark:text-amber-300">مهام نشطة</div>
+                <div class="text-lg font-black font-code text-amber-700 dark:text-amber-300 mt-0.5">${activeTasks.length}</div>
+              </div>
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-center">
+                <div class="text-[10px] font-bold text-emerald-800 dark:text-emerald-300">مهام مكتملة</div>
+                <div class="text-lg font-black font-code text-emerald-700 dark:text-emerald-300 mt-0.5">${completedTasks.length}</div>
+              </div>
+              <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-center">
+                <div class="text-[10px] font-bold text-brand-blue dark:text-blue-300">تقارير صادرة</div>
+                <div class="text-lg font-black font-code text-brand-blue dark:text-blue-300 mt-0.5">${empReports.length}</div>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="font-extrabold text-brand-navy dark:text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-list-check text-brand-orange"></i>
+                <span>آخر المهام</span>
+              </div>
+              <div class="space-y-1.5">${recentTasksHtml}</div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="font-extrabold text-brand-navy dark:text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-file-pdf text-brand-orange"></i>
+                <span>آخر التقارير الرسمية</span>
+              </div>
+              <div class="space-y-1.5">${recentReportsHtml}</div>
+            </div>
+          </div>
+        `,
+        buttons: footerButtons
+      });
+    }
+
+    async function toggleEmployeeActive(empId) {
+      const emp = CloudState.users.find(u => u.id === empId && u.role === 'employee');
+      if (!emp) return;
+      try {
+        await db.collection('users').doc(empId).update({ active: !emp.active });
+        showToast(emp.active ? `تم إيقاف حساب ${emp.fullName}` : `تم تفعيل حساب ${emp.fullName}`, 'info');
+      } catch (err) {
+        showToast('تعذر تحديث حالة الحساب', 'error');
+      }
+    }
+
+    function confirmDeleteEmployee(empId) {
+      const emp = CloudState.users.find(u => u.id === empId && u.role === 'employee');
+      if (!emp) return;
+      const activeTasks = CloudState.tasks.filter(t => t.employeeId === emp.id && t.status !== 'completed');
+
+      openModal({
+        title: `تأكيد حذف الموظف: ${emp.fullName}`,
+        bodyHtml: `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 space-y-1">
+              <div class="font-extrabold text-sm">${escapeHtml(emp.fullName)}</div>
+              <div>القسم: <strong>${escapeHtml(emp.department)}</strong> • الوظيفة: <strong>${escapeHtml(emp.jobTitle)}</strong></div>
+              <div>المهام النشطة حالياً: <strong class="font-code">${activeTasks.length}</strong> مهمة</div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300">
+              <i class="fa-solid fa-shield-halved ml-1"></i>
+              <strong>أرشيف آمن:</strong> جميع التقارير السابقة المؤرشفة باسم هذا الموظف ستظل محفوظة بأمان داخل أرشيف الشركة ولن يتم حذفها.
+            </div>
+
+            ${activeTasks.length > 0 ? `
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input id="del-emp-tasks-cb" type="checkbox" checked class="w-4 h-4 accent-red-600" />
+                <span class="font-bold">حذف المهام غير المكتملة المسندة لهذا الموظف (${activeTasks.length})</span>
+              </label>
+            ` : ''}
+          </div>
+        `,
+        buttons: [
+          { label: 'إلغاء' },
+          {
+            label: '<i class="fa-solid fa-trash ml-1"></i> تأكيد الحذف',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition',
+            onClick: async () => {
+              const cb = document.getElementById('del-emp-tasks-cb');
+              const removeTasks = cb ? cb.checked : false;
+              try {
+                const batch = db.batch();
+                batch.delete(db.collection('users').doc(empId));
+                if (removeTasks) {
+                  activeTasks.forEach(t => batch.delete(db.collection('tasks').doc(t.id)));
+                }
+                await batch.commit();
+                showToast(`تم حذف الموظف "${emp.fullName}" مع الإبقاء على أرشيف تقاريره`, 'success');
+              } catch (err) {
+                showToast('تعذر حذف الموظف', 'error');
+              }
+            }
+          }
+        ]
+      });
+    }
+
+    // ============================================================
+    // 12. ADMIN VIEW 5: SETTINGS, BRAND PNG UPLOAD & PASSWORD
+    // ============================================================
+    function syncSettingsUI() {
+      const s = CloudState.settings || DEFAULT_SETTINGS;
+      document.getElementById('set-prefix').value = s.prefix || 'WR-2026-';
+      document.getElementById('set-nextseq').value = s.nextSeq || 1;
+      document.getElementById('set-footer').value = s.footerText || '';
+      document.getElementById('set-watermark').checked = s.showWatermark !== false;
+      renderBrandGraphics();
+    }
+
+    async function saveSystemSettings() {
+      const prefix = document.getElementById('set-prefix').value.trim() || 'WR-2026-';
+      const nextSeq = Math.max(1, parseInt(document.getElementById('set-nextseq').value, 10) || 1);
+      const footerText = document.getElementById('set-footer').value.trim();
+      const showWatermark = document.getElementById('set-watermark').checked;
+
+      try {
+        await db.collection('settings').doc('main').set(
+          { prefix, nextSeq, footerText, showWatermark },
+          { merge: true }
+        );
+        showToast('تم حفظ الإعدادات على السحابة بنجاح', 'success');
+      } catch (err) {
+        showToast('تعذر حفظ الإعدادات', 'error');
+      }
+    }
+
+    async function changeAdminPassword() {
+      const p1 = document.getElementById('admin-new-pass').value.trim();
+      const p2 = document.getElementById('admin-confirm-pass').value.trim();
+      if (!p1 || p1.length < 4) {
+        showToast('كلمة المرور يجب أن لا تقل عن 4 أحرف', 'error');
+        return;
+      }
+      if (p1 !== p2) {
+        showToast('كلمتا المرور غير متطابقتين', 'error');
+        return;
+      }
+      try {
+        await db.collection('users').doc(ui.currentUser.id).update({ password: p1 });
+        document.getElementById('admin-new-pass').value = '';
+        document.getElementById('admin-confirm-pass').value = '';
+        showToast('تم تحديث كلمة مرور المدير بنجاح', 'success');
+      } catch (err) {
+        showToast('تعذر تحديث كلمة المرور', 'error');
+      }
+    }
+
+    function compressTransparentPNG(file, maxWidth = 420) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/png'));
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleBrandImageUpload(event, kind) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        let dataUrl = await compressTransparentPNG(file, kind === 'logo' ? 320 : 480);
+        if (dataUrl.length > 210000) {
+          dataUrl = await compressTransparentPNG(file, kind === 'logo' ? 220 : 340);
+        }
+        const field = kind === 'logo' ? 'customLogo' : 'customSlogan';
+        await db.collection('settings').doc('main').set({ [field]: dataUrl }, { merge: true });
+        showToast(kind === 'logo' ? 'تم رفع اللوجو المفرغ وحفظه على السحابة' : 'تم رفع السلوجن المفرغ وحفظه على السحابة', 'success');
+      } catch (err) {
+        showToast('تعذر رفع الصورة المفرغة', 'error');
+      }
+      event.target.value = '';
+    }
+
+    async function resetAllBrandLogos() {
+      try {
+        await db.collection('settings').doc('main').set({ customLogo: '', customSlogan: '' }, { merge: true });
+        showToast('تمت إعادة تعيين الهوية البصرية للافتراضي', 'info');
+      } catch (err) {
+        showToast('تعذر إعادة التعيين', 'error');
+      }
+    }
+
+    // ============================================================
+    // 13. EMPLOYEE VIEWS: TASK INBOX & MY REPORTS
+    // ============================================================
+    function renderEmployeeTasksInbox() {
+      if (!ui.currentUser) return;
+      const myTasks = CloudState.tasks.filter(t => t.employeeId === ui.currentUser.id);
+      const container = document.getElementById('emp-tasks-list');
+
+      if (myTasks.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 space-y-2">
+            <i class="fa-solid fa-circle-check text-3xl text-emerald-500"></i>
+            <div class="text-sm font-extrabold">صندوق المهام فارغ حالياً</div>
+            <p class="text-xs text-slate-500">يمكنك إصدار تقرير يومي مستقل في أي وقت من الزر بالأعلى.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = myTasks.map(t => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border ${t.status === 'new' ? 'border-brand-orange/60 ring-1 ring-brand-orange/20' : 'border-slate-200 dark:border-slate-800'} shadow-sm flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-1.5 flex-1 min-w-[240px]">
+            <div class="flex flex-wrap items-center gap-2">
+              ${getTaskStatusBadge(t.status)}
+              ${getPriorityBadge(t.priority)}
+              <span class="text-[11px] font-code text-slate-500">التسليم: <strong>${escapeHtml(t.dueDate || '—')}</strong></span>
+            </div>
+            <div class="text-sm font-black text-brand-navy dark:text-white">${escapeHtml(t.title)}</div>
+            <div class="text-xs font-bold text-brand-blue dark:text-blue-400">المشروع: ${escapeHtml(t.project)}</div>
+            ${t.details ? `<p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">${escapeHtml(t.details)}</p>` : ''}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            ${t.status === 'new' ? `
+              <button onclick="markTaskInProgress('${t.id}')" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition">
+                <i class="fa-solid fa-play ml-1"></i> بدء التنفيذ
+              </button>
+            ` : ''}
+            ${t.status !== 'completed' ? `
+              <button onclick="startNewReport('${t.id}')" class="px-3.5 py-2 rounded-xl bg-brand-blue hover:bg-brand-navy text-white text-xs font-extrabold shadow transition flex items-center gap-1.5">
+                <i class="fa-solid fa-file-signature"></i>
+                <span>إصدار تقرير لهذه المهمة</span>
+              </button>
+            ` : `
+              <button onclick="openReportById('${t.reportId}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5">
+                <i class="fa-solid fa-file-pdf"></i>
+                <span>عرض التقرير (${escapeHtml(t.reportNumber || '')})</span>
+              </button>
+            `}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function markTaskInProgress(taskId) {
+      try {
+        await db.collection('tasks').doc(taskId).update({ status: 'in_progress' });
+        showToast('تم تحديث حالة المهمة إلى "قيد التنفيذ"', 'info');
+      } catch (err) {
+        showToast('تعذر تحديث حالة المهمة', 'error');
+      }
+    }
+
+    function renderEmployeeReportsList() {
+      if (!ui.currentUser) return;
+      const myReports = CloudState.reports.filter(r => r.officerId === ui.currentUser.id);
+      const container = document.getElementById('emp-reports-list');
+
+      if (myReports.length === 0) {
+        container.innerHTML = `<div class="col-span-full bg-white dark:bg-slate-900 rounded-2xl p-10 text-center border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500">لم تقم بإصدار أي تقارير بعد</div>`;
+        return;
+      }
+
+      container.innerHTML = myReports.map(r => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-code font-black text-xs text-brand-blue dark:text-blue-400">${escapeHtml(r.reportNumber)}</span>
+              <span class="font-code text-[11px] text-slate-400">${escapeHtml(r.dateStr)}</span>
+            </div>
+            <div class="text-sm font-extrabold text-brand-navy dark:text-white">${escapeHtml(r.project)}</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(r.subject)}</div>
+          </div>
+          <div class="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button onclick="openReportById('${r.id}')" class="flex-1 py-2 rounded-xl bg-brand-blue/10 hover:bg-brand-blue text-brand-blue dark:text-blue-300 hover:text-white text-xs font-bold transition">معاينة / PDF</button>
+            <button onclick="shareReportByIdWhatsApp('${r.id}')" class="px-3 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-600 text-emerald-700 hover:text-white text-xs font-bold transition"><i class="fa-brands fa-whatsapp"></i></button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ============================================================
+    // 14. OFFICIAL A4 REPORT EDITOR, ATOMIC TRANSACTION & PDF EXPORT
+    // ============================================================
+    function startLiveClock() {
+      stopLiveClock();
+      ui.liveClockInterval = setInterval(() => {
+        if (!ui.isReadOnlyReport && ui.activeView === 'report-editor') {
+          const now = new Date();
+          document.getElementById('paper-date').textContent = formatDateDDMMYYYY(now);
+          document.getElementById('paper-timestamp').textContent = formatTime12H(now);
+        }
+      }, 15000);
+    }
+
+    function stopLiveClock() {
+      if (ui.liveClockInterval) {
+        clearInterval(ui.liveClockInterval);
+        ui.liveClockInterval = null;
+      }
+    }
+
+    function startNewReport(linkedTaskId = null) {
+      if (!ui.currentUser) return;
+      const now = new Date();
+      const linkedTask = linkedTaskId ? CloudState.tasks.find(t => t.id === linkedTaskId) : null;
+      const s = CloudState.settings || DEFAULT_SETTINGS;
+
+      ui.isReadOnlyReport = false;
+      ui.activeReport = {
+        id: null,
+        reportNumber: formatReportNumber(s.prefix, s.nextSeq),
+        dateStr: formatDateDDMMYYYY(now),
+        timeStr: formatTime12H(now),
+        project: linkedTask ? linkedTask.project : '',
+        subject: linkedTask ? linkedTask.title : '',
+        notesHtml: '',
+        photos: [],
+        photoLayout: 'grid-2',
+        officerId: ui.currentUser.id,
+        officerName: ui.currentUser.fullName,
+        officerDept: ui.currentUser.department,
+        officerJobTitle: ui.currentUser.jobTitle,
+        linkedTaskId: linkedTask ? linkedTask.id : null
+      };
+
+      switchView('report-editor');
+      populateReportPaper();
+      startLiveClock();
+    }
+
+    function openReportById(reportId) {
+      const rep = CloudState.reports.find(r => r.id === reportId);
+      if (!rep) {
+        showToast('التقرير المطلوب غير موجود', 'error');
+        return;
+      }
+      stopLiveClock();
+      ui.isReadOnlyReport = true;
+      ui.activeReport = JSON.parse(JSON.stringify(rep));
+      switchView('report-editor');
+      populateReportPaper();
+    }
+
+    function goBackFromEditor() {
+      stopLiveClock();
+      if (ui.previousView && ui.previousView !== 'report-editor') {
+        switchView(ui.previousView);
+      } else {
+        switchView(ui.currentUser && ui.currentUser.role === 'admin' ? 'workload' : 'emp-tasks');
+      }
+    }
+
+    function populateReportPaper() {
+      const rep = ui.activeReport;
+      const s = CloudState.settings || DEFAULT_SETTINGS;
+      if (!rep) return;
+
+      renderBrandGraphics();
+
+      document.getElementById('paper-footer-text').textContent = s.footerText || DEFAULT_SETTINGS.footerText;
+      document.getElementById('paper-report-number').textContent = rep.reportNumber;
+      document.getElementById('paper-date').textContent = rep.dateStr;
+      document.getElementById('paper-timestamp').textContent = rep.timeStr;
+
+      const projInput = document.getElementById('paper-project-input');
+      const subjInput = document.getElementById('paper-subject-input');
+      const notesEd = document.getElementById('paper-notes-editor');
+
+      projInput.value = rep.project || '';
+      subjInput.value = rep.subject || '';
+      notesEd.innerHTML = rep.notesHtml || '';
+
+      projInput.readOnly = ui.isReadOnlyReport;
+      subjInput.readOnly = ui.isReadOnlyReport;
+      notesEd.contentEditable = ui.isReadOnlyReport ? 'false' : 'true';
+
+      document.getElementById('paper-officer-name').textContent = rep.officerName;
+      document.getElementById('paper-officer-meta').textContent = `${rep.officerJobTitle || ''} — ${rep.officerDept || ''}`;
+
+      const badge = document.getElementById('editor-mode-badge');
+      const taskBadge = document.getElementById('editor-linked-task-badge');
+
+      if (ui.isReadOnlyReport) {
+        badge.textContent = 'تقرير معتمد ومؤرشف على السحابة';
+        badge.className = 'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-100 text-emerald-800';
+      } else {
+        badge.textContent = 'مسودة تقرير جديد (قيد التحرير)';
+        badge.className = 'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-blue-100 text-brand-blue';
+      }
+
+      if (rep.linkedTaskId) {
+        taskBadge.textContent = 'مرتبط بمهمة رسمية (ستُغلق تلقائياً عند الاعتماد)';
+        taskBadge.classList.remove('hidden');
+      } else {
+        taskBadge.classList.add('hidden');
+      }
+
+      document.getElementById('editor-tools-group').classList.toggle('hidden', ui.isReadOnlyReport);
+      document.getElementById('btn-finalize-pdf').classList.toggle('hidden', ui.isReadOnlyReport);
+      document.getElementById('btn-print-archived').classList.toggle('hidden', !ui.isReadOnlyReport);
+      document.getElementById('btn-share-whatsapp').classList.toggle('hidden', !ui.isReadOnlyReport);
+
+      renderReportPhotos();
+    }
+
+    function execNoteCmd(cmd) {
+      document.getElementById('paper-notes-editor').focus();
+      document.execCommand(cmd, false, null);
+    }
+
+    function compressReportPhoto(file, maxWidth = 850, quality = 0.65) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function calculatePhotosPayloadBytes(photos) {
+      return (photos || []).reduce((acc, p) => acc + (p.dataUrl ? p.dataUrl.length : 0), 0);
+    }
+
+    async function handleReportPhotosUpload(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length || !ui.activeReport) return;
+
+      let added = 0;
+      for (const file of files) {
+        if (ui.activeReport.photos.length >= MAX_REPORT_PHOTOS) {
+          showToast(`الحد الأقصى هو ${MAX_REPORT_PHOTOS} صور للتقرير الواحد`, 'error');
+          break;
+        }
+        try {
+          const dataUrl = await compressReportPhoto(file, 850, 0.65);
+          const projected = calculatePhotosPayloadBytes(ui.activeReport.photos) + dataUrl.length;
+          if (projected > MAX_PHOTOS_BYTES) {
+            showToast('تم الوصول للحد الأقصى لحجم الصور (700KB) لضمان الحفظ السحابي', 'error');
+            break;
+          }
+          ui.activeReport.photos.push({
+            id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            dataUrl,
+            caption: ''
+          });
+          added++;
+        } catch (err) {
+          showToast(`تعذر معالجة الصورة: ${file.name}`, 'error');
+        }
+      }
+      renderReportPhotos();
+      if (added > 0) showToast(`تم إرفاق ${added} صورة مضغوطة بالتقرير`, 'success');
+      event.target.value = '';
+    }
+
+    function updatePhotoCaption(photoId, val) {
+      if (!ui.activeReport) return;
+      const ph = ui.activeReport.photos.find(p => p.id === photoId);
+      if (ph) ph.caption = val;
+    }
+
+    function removeReportPhoto(photoId) {
+      if (!ui.activeReport) return;
+      ui.activeReport.photos = ui.activeReport.photos.filter(p => p.id !== photoId);
+      renderReportPhotos();
+    }
+
+    function togglePhotoLayout() {
+      if (!ui.activeReport) return;
+      ui.activeReport.photoLayout = ui.activeReport.photoLayout === 'grid-2' ? 'grid-1' : 'grid-2';
+      renderReportPhotos();
+    }
+
+    function renderReportPhotos() {
+      const rep = ui.activeReport;
+      const sec = document.getElementById('paper-photos-section');
+      const grid = document.getElementById('paper-photos-grid');
+      const layoutBtn = document.getElementById('photo-layout-toggle-btn');
+      const layoutLabel = document.getElementById('photo-layout-label');
+      const meterWrap = document.getElementById('photo-payload-meter-wrap');
+      const meterBar = document.getElementById('photo-payload-bar');
+      const meterText = document.getElementById('photo-payload-text');
+
+      if (!rep || !rep.photos || rep.photos.length === 0) {
+        sec.classList.add('hidden');
+        layoutBtn.classList.add('hidden');
+        meterWrap.classList.add('hidden');
+        return;
+      }
+
+      sec.classList.remove('hidden');
+      if (!ui.isReadOnlyReport) {
+        layoutBtn.classList.remove('hidden');
+        meterWrap.classList.remove('hidden');
+        const bytes = calculatePhotosPayloadBytes(rep.photos);
+        const kb = Math.round(bytes / 1024);
+        const pct = Math.min(100, Math.round((bytes / MAX_PHOTOS_BYTES) * 100));
+        meterBar.style.width = `${pct}%`;
+        meterBar.className = `h-full transition-all ${pct > 85 ? 'bg-red-500' : pct > 60 ? 'bg-amber-500' : 'bg-emerald-500'}`;
+        meterText.textContent = `${kb} KB / 700 KB (${rep.photos.length}/${MAX_REPORT_PHOTOS})`;
+      } else {
+        meterWrap.classList.add('hidden');
+      }
+
+      const isSingleCol = rep.photoLayout === 'grid-1';
+      grid.className = isSingleCol ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3';
+      layoutLabel.textContent = isSingleCol ? 'صورة عريضة/صف' : 'صورتين/صف';
+
+      grid.innerHTML = rep.photos.map((ph, idx) => `
+        <div class="report-photo-card relative border border-slate-300 rounded-lg overflow-hidden bg-slate-50">
+          ${!ui.isReadOnlyReport ? `
+            <button type="button" onclick="removeReportPhoto('${ph.id}')" title="حذف الصورة"
+              class="no-print absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-[10px] flex items-center justify-center shadow hover:bg-red-700">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          ` : ''}
+          <img src="${ph.dataUrl}" alt="مرفق ${idx + 1}" class="w-full ${isSingleCol ? 'max-h-72' : 'h-44'} object-cover bg-white" />
+          <div class="p-1.5 bg-white border-t border-slate-200">
+            ${ui.isReadOnlyReport
+              ? `<div class="text-[11px] font-bold text-slate-700 text-center">${escapeHtml(ph.caption || `صورة رقم ${idx + 1}`)}</div>`
+              : `<input type="text" value="${escapeHtml(ph.caption)}" oninput="updatePhotoCaption('${ph.id}', this.value)" placeholder="وصف مختصر للصورة (اختياري)..." class="paper-input w-full text-[11px] text-center font-semibold text-slate-700 focus:outline-none" />`
+            }
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Atomic Firestore Transaction for unique sequential report numbers
+    async function finalizeAndExportPDF() {
+      const rep = ui.activeReport;
+      if (!rep || !ui.currentUser) return;
+
+      const project = document.getElementById('paper-project-input').value.trim();
+      const subject = document.getElementById('paper-subject-input').value.trim();
+      const notesHtml = document.getElementById('paper-notes-editor').innerHTML.trim();
+
+      if (!project) {
+        showToast('يرجى كتابة اسم المشروع قبل اعتماد التقرير', 'error');
+        document.getElementById('paper-project-input').focus();
+        return;
+      }
+      if (!subject) {
+        showToast('يرجى كتابة موضوع التقرير قبل الاعتماد', 'error');
+        document.getElementById('paper-subject-input').focus();
+        return;
+      }
+
+      const btn = document.getElementById('btn-finalize-pdf');
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>جاري الحفظ وتوليد الرقم...</span>`;
+
+      try {
+        const now = new Date();
+        const reportId = 'r_' + Date.now();
+        const settingsRef = db.collection('settings').doc('main');
+        const reportRef = db.collection('reports').doc(reportId);
+
+        let assignedNumber = '';
+
+        await db.runTransaction(async tx => {
+          const sDoc = await tx.get(settingsRef);
+          const sData = sDoc.exists ? sDoc.data() : { ...DEFAULT_SETTINGS };
+          const currentSeq = parseInt(sData.nextSeq, 10) || 1;
+          const prefix = sData.prefix || 'WR-2026-';
+          assignedNumber = formatReportNumber(prefix, currentSeq);
+
+          const finalReport = {
+            id: reportId,
+            reportNumber: assignedNumber,
+            dateStr: formatDateDDMMYYYY(now),
+            timeStr: formatTime12H(now),
+            createdAtMs: Date.now(),
+            project,
+            subject,
+            notesHtml,
+            photos: rep.photos || [],
+            photoLayout: rep.photoLayout || 'grid-2',
+            officerId: ui.currentUser.id,
+            officerName: ui.currentUser.fullName,
+            officerDept: ui.currentUser.department,
+            officerJobTitle: ui.currentUser.jobTitle,
+            linkedTaskId: rep.linkedTaskId || null
+          };
+
+          tx.set(settingsRef, { nextSeq: currentSeq + 1 }, { merge: true });
+          tx.set(reportRef, finalReport);
+
+          if (rep.linkedTaskId) {
+            const taskRef = db.collection('tasks').doc(rep.linkedTaskId);
+            tx.update(taskRef, {
+              status: 'completed',
+              reportId: reportId,
+              reportNumber: assignedNumber
+            });
+          }
+
+          ui.activeReport = finalReport;
+        });
+
+        stopLiveClock();
+        ui.isReadOnlyReport = true;
+        populateReportPaper();
+        showToast(`تم اعتماد وأرشفة التقرير رقم ${assignedNumber} على السحابة`, 'success');
+        triggerCleanPDFPrint(ui.activeReport);
+      } catch (err) {
+        console.error('Finalize transaction error:', err);
+        showToast('تعذر حفظ التقرير على السحابة: ' + formatFirestoreError(err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-file-pdf"></i><span>اعتماد وحفظ وتصدير PDF</span>`;
+      }
+    }
+
+    function printCurrentArchivedReport() {
+      if (ui.activeReport) triggerCleanPDFPrint(ui.activeReport);
+    }
+
+    function triggerCleanPDFPrint(rep) {
+      const prevTitle = document.title;
+      const safeProj = (rep.project || 'Report').replace(/[\\/:*?"<>|]/g, '').slice(0, 40).trim().replace(/\s+/g, '_');
+      document.title = `${rep.reportNumber}_${safeProj}`;
+      setTimeout(() => {
+        window.print();
+        document.title = prevTitle;
+        openWhatsAppShareModal(rep);
+      }, 250);
+    }
+
+    // ============================================================
+    // 15. WHATSAPP SHARE MODAL
+    // ============================================================
+    function openWhatsAppShareForActive() {
+      if (ui.activeReport) openWhatsAppShareModal(ui.activeReport);
+    }
+
+    function shareReportByIdWhatsApp(reportId) {
+      const rep = CloudState.reports.find(r => r.id === reportId);
+      if (rep) openWhatsAppShareModal(rep);
+    }
+
+    function openWhatsAppShareModal(rep) {
+      const summary = [
+        `📋 *تقرير يومي رسمي — WADY ELRAYAN GEOMATICS*`,
+        `• رقم التقرير: ${rep.reportNumber}`,
+        `• التاريخ: ${rep.dateStr}`,
+        `• المشروع: ${rep.project}`,
+        `• الموضوع: ${rep.subject}`,
+        `• المسؤول عن التقرير: ${rep.officerName} (${rep.officerJobTitle} - ${rep.officerDept})`,
+        `📎 (تم إرفاق ملف التقرير بصيغة PDF)`
+      ].join('\n');
+
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(summary)}`;
+
+      openModal({
+        title: `مشاركة التقرير (${rep.reportNumber}) عبر واتساب`,
+        bodyHtml: `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200">
+              بعد حفظ ملف الـ <strong>PDF</strong> على جهازك، اضغط <strong>"فتح واتساب"</strong> لإرسال الملخص المنسق ثم أرفق ملف الـ PDF.
+            </div>
+            <pre class="whitespace-pre-wrap p-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-sans text-xs leading-relaxed">${escapeHtml(summary)}</pre>
+          </div>
+        `,
+        buttons: [
+          { label: 'إغلاق' },
+          {
+            label: '<i class="fa-solid fa-copy ml-1"></i> نسخ الملخص',
+            onClick: () => {
+              copyTextFallback(summary);
+              return false;
+            }
+          },
+          {
+            label: '<i class="fa-brands fa-whatsapp ml-1 text-sm"></i> فتح واتساب',
+            className: 'px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition',
+            onClick: () => {
+              window.open(waUrl, '_blank', 'noopener,noreferrer');
+            }
+          }
+        ]
+      });
+    }
+
+    // ============================================================
+    // 16. INITIALIZATION ON WINDOW LOAD
+    // ============================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initTheme();
+      renderBrandGraphics();
+      initCloudSync();
+    });
+  </script>
+</body>
+</html>
